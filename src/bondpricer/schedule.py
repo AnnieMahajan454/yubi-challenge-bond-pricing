@@ -84,13 +84,15 @@ def _roll_back(anchor: date, stop: date, months: int, eom: bool) -> tuple[list[d
         k += 1
 
 
-def _notional_back(end: date, start: date, months: int, use_eom: bool) -> tuple[date, ...]:
-    """Notional dates going back from ``end`` until one is on or before ``start``."""
-    out = [end]
-    k = 1
+def _notional_back(anchor: date, k_end: int, start: date, months: int, use_eom: bool) -> tuple[date, ...]:
+    """Notional grid dates from grid index ``k_end`` going back until one is on or
+    before ``start``. Dates are computed from the anchor, never from each other,
+    so a capped day (30 Sep from 31 Mar) does not drift into the notional period."""
+    k = k_end
+    out = [add_months(anchor, -k * months, use_eom)]
     while out[-1] > start:
-        out.append(add_months(end, -k * months, use_eom))
         k += 1
+        out.append(add_months(anchor, -k * months, use_eom))
     return tuple(reversed(out))
 
 
@@ -143,8 +145,11 @@ def generate_schedule(
             )
     # grid holds regular dates newest first, all strictly after the boundary.
     dates = [issue]
+    # Grid index (periods back from the anchor) of the first period's end date.
+    first_end_k = len(grid) - 1
     if first_coupon is not None and first_coupon != grid[-1]:
         dates.append(first_coupon)
+        first_end_k = len(grid)
     dates.extend(reversed(grid))
     if penultimate_coupon is not None:
         dates.append(maturity)
@@ -157,7 +162,7 @@ def generate_schedule(
             notional = _notional_forward(start, end, months, use_eom)
             regular = len(notional) == 2 and notional[-1] == end
         elif i == 0:
-            notional = _notional_back(end, start, months, use_eom)
+            notional = _notional_back(anchor, first_end_k, start, months, use_eom)
             regular = len(notional) == 2 and notional[0] == start
         else:
             notional = (start, end)

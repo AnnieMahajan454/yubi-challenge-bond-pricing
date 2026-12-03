@@ -123,6 +123,16 @@ def test_day_31_does_not_drift_after_short_month():
     ]
 
 
+def test_first_period_notional_does_not_drift():
+    # Maturity 31 Mar, semiannual, eom off: grid 2000-03-31, 2000-09-30, 2001-03-31.
+    # The first period starts on the grid (31 Mar), so it is regular. Stepping back
+    # from 30 Sep instead of from the anchor would give 30 Mar and a false stub.
+    s = gen(date(2000, 3, 31), date(2001, 3, 31), eom=False)
+    assert s.accrual_dates() == [date(2000, 3, 31), date(2000, 9, 30), date(2001, 3, 31)]
+    assert s.periods[0].notional == (date(2000, 3, 31), date(2000, 9, 30))
+    assert not s.periods[0].is_stub
+
+
 def test_payment_dates_adjusted_across_weekend_and_holiday():
     # Holiday on Mon 2024-06-17. Following:
     #   2024-06-15 Sat -> Mon 17 is a holiday -> Tue 2024-06-18

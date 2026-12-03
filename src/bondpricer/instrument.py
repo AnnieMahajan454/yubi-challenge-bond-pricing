@@ -8,7 +8,7 @@ from decimal import Decimal
 from functools import cached_property
 
 from .calendars import BusinessDayConvention, HolidayCalendar
-from .daycount import DayCount
+from .daycount import CTX, DayCount
 from .schedule import VALID_FREQUENCIES, Schedule, generate_schedule
 
 
@@ -108,4 +108,4 @@ class FixedRateBond:
 
     @property
     def redemption_amount(self) -> Decimal:
-        return self.face_value * self.redemption / Decimal(100)
+        return CTX.divide(CTX.multiply(self.face_value, self.redemption), Decimal(100))
