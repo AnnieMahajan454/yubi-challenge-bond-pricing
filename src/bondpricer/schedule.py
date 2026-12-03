@@ -45,7 +45,7 @@ def add_months(d: date, months: int, eom: bool = False) -> date:
     return date(y, m, last if eom else min(d.day, last))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CouponPeriod:
     accrual_start: date  # unadjusted
     accrual_end: date  # unadjusted
@@ -57,7 +57,7 @@ class CouponPeriod:
     is_stub: bool
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Schedule:
     periods: tuple[CouponPeriod, ...]
     frequency: int

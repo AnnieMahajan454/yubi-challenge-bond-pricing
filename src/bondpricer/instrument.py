@@ -104,6 +104,18 @@ class FixedRateBond:
             self.penultimate_coupon,
         )
 
+    # Derived data (the schedule and the pricing module's period cache) lives in
+    # __dict__ next to the fields. It is left out of the pickled form so that
+    # sending a bond to a worker process ships only the term sheet; the worker
+    # rebuilds the schedule on first use.
+    _DERIVED = ("schedule", "_period_table")
+
+    def __getstate__(self) -> dict:
+        return {k: v for k, v in self.__dict__.items() if k not in self._DERIVED}
+
+    def __setstate__(self, state: dict) -> None:
+        self.__dict__.update(state)
+
     @property
     def redemption_amount(self) -> Decimal:
         return CTX.divide(CTX.multiply(self.face_value, self.redemption), Decimal(100))
