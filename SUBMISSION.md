@@ -2,7 +2,7 @@
 
 - **Candidate Name:** Annie Mahajan
 - **Institution & Roll Identifier:** Vellore Institute of Technology & 23BRS1121
-- **GitHub Repository Link:** [to be added]
+- **GitHub Repository Link:** https://github.com/AnnieMahajan454/yubi-challenge-bond-pricing
 - **Target Commit Hash:** [to be added]
 
 ## 1. Problem definition
