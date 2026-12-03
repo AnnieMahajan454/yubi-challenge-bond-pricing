@@ -4,6 +4,8 @@
                      --holidays data/sample/holidays.csv [--format table|csv|json] [--output FILE]
     bondpricer cashflows --bonds data/sample/bonds.csv --holidays data/sample/holidays.csv --id BOND
 
+    bondpricer price ... --workers 0          # one worker process per CPU
+
 Exit status: 0 all rows priced, 1 some rows failed (reported per row), 2 bad input files.
 """
 
@@ -16,9 +18,10 @@ import json
 import sys
 from decimal import ROUND_HALF_EVEN, Decimal
 
-from .engine import Valuation, value_quote
+from .batch import Job, Outcome, resolve_workers, value_many
+from .engine import Valuation
 from .inputs import InputError, load_bonds, load_holidays, load_market
-from .pricing import DEFAULT_MAX_ITER, DEFAULT_TOL, PricingError, cash_flows
+from .pricing import DEFAULT_MAX_ITER, DEFAULT_TOL, cash_flows
 
 DP = 10  # decimal places in printed output
 Q = Decimal(1).scaleb(-DP)
@@ -74,17 +77,18 @@ def cmd_price(args) -> int:
     calendars = load_holidays(args.holidays)
     bonds = load_bonds(args.bonds, calendars)
     quotes = load_market(args.market)
+    known = [q for q in quotes if q.bond_id in bonds]
+    jobs = [Job(bonds[q.bond_id], q.settlement, q.quote_type, q.value) for q in known]
+    outcomes = iter(value_many(jobs, args.workers, args.tol, args.max_iter))
     rows, failed = [], 0
     for q in quotes:
-        bond = bonds.get(q.bond_id)
-        try:
-            if bond is None:
-                raise PricingError(f"unknown bond id {q.bond_id!r}")
-            v = value_quote(bond, q.settlement, q.quote_type, q.value, args.tol, args.max_iter)
-            rows.append(_row(v, q))
-        except PricingError as exc:
+        if q.bond_id not in bonds:
+            outcome = Outcome(None, f"PricingError: unknown bond id {q.bond_id!r}")
+        else:
+            outcome = next(outcomes)
+        if outcome.valuation is None:
             failed += 1
-            rows.append(_row(None, q, f"{type(exc).__name__}: {exc}"))
+        rows.append(_row(outcome.valuation, q, outcome.error))
     text = _render(rows, args.format)
     if args.output:
         with open(args.output, "w", encoding="utf-8", newline="") as fh:
@@ -107,6 +111,13 @@ def cmd_cashflows(args) -> int:
     return 0
 
 
+def _workers(text: str) -> int:
+    try:
+        return resolve_workers(int(text))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="bondpricer", description="Fixed-rate bond pricing and risk")
     sub = p.add_subparsers(dest="command", required=True)
@@ -120,6 +131,9 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--tol", type=float, default=DEFAULT_TOL, help=f"yield solver tolerance (default {DEFAULT_TOL})")
     pp.add_argument("--max-iter", type=int, default=DEFAULT_MAX_ITER,
                     help=f"yield solver iteration limit (default {DEFAULT_MAX_ITER})")
+    pp.add_argument("--workers", type=_workers, default=1,
+                    help="worker processes (default 1 = in-process; 0 = one per CPU). "
+                         "Output is identical for any value.")
     pp.set_defaults(func=cmd_price)
 
     pc = sub.add_parser("cashflows", help="print the cash-flow schedule of one bond")
