@@ -128,7 +128,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     pp = sub.add_parser("price", help="price every quote in a market file")
     pp.add_argument("--bonds", required=True, help="term sheets CSV")
-    pp.add_argument("--market", required=True, help="quotes CSV (yield or clean_price)")
+    pp.add_argument("--market", required=True, help="quotes CSV (yield, clean_price or curve)")
     pp.add_argument("--holidays", help="holiday calendar CSV")
     pp.add_argument("--curves", help="zero curves CSV (for quote_type curve)")
     pp.add_argument("--format", choices=("table", "csv", "json"), default="table")
