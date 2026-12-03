@@ -99,6 +99,7 @@ def test_basic_bounds(bs, y):
     # modified < Macaulay for y > 0, convexity > 0.
     b, s = bs
     flows = P.prepare(b, s)
+    assume(max(flows.times) > 0)  # all-zero times: see test_zero_remaining_time_30_360
     r = risk_from_flows(flows, y)
     assert 0 < r.macaulay_duration <= flows.times[-1] / b.frequency + 1e-12
     if y > 1e-9:  # below this 1 + y/f rounds to 1.0 in double precision

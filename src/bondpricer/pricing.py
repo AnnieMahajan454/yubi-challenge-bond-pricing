@@ -268,6 +268,13 @@ def brent(func, lo: float, hi: float, tol: float = DEFAULT_TOL, max_iter: int = 
 def yield_from_dirty(flows: DiscountedFlows, target_dirty: float, tol: float = DEFAULT_TOL, max_iter: int = DEFAULT_MAX_ITER) -> float:
     if not math.isfinite(target_dirty) or target_dirty <= 0.0:
         raise YieldSolveError(f"dirty price must be positive and finite, got {target_dirty}")
+    if all(t == 0.0 for t in flows.times):
+        # e.g. 30/360 settlement on the 30th with the final coupon on the 31st: 0 days
+        # remain, so the price is the same at every yield and no yield can be implied.
+        raise YieldSolveError(
+            "yield is undefined: every remaining cash flow is due at settlement under the "
+            "bond's day count, so the price does not depend on the yield"
+        )
     f = flows.frequency
     g = lambda y: flows.dirty_price(y) - target_dirty  # noqa: E731
     # Price falls as yield rises, so look for lo with g(lo) > 0 and hi with g(hi) < 0.

@@ -194,7 +194,25 @@ def test_yield_matches_quantlib(bs, y):
 def test_price_strictly_decreasing_in_yield(bs, y, dy):
     b, s = bs
     f = P.prepare(b, s)
+    # Holds whenever some cash flow is still in the future (t > 0); the t = 0 case
+    # is a 30/360 edge covered by test_zero_remaining_time_30_360 below.
+    assume(max(f.times) > 0)
     assert f.dirty_price(y + dy) < f.dirty_price(y)
+
+
+def test_zero_remaining_time_30_360():
+    # 30/360 US: 30 Oct -> 31 Oct is 0 days (D2 = 31 with D1 = 30 becomes 30).
+    # Last period 31 Jul -> 31 Oct, settlement 30 Oct: accrued = 90/360 of 6% on 1000
+    # = 15.00, the full coupon, and the final cash flow has discount time 0.
+    # The price is then the same at every yield, so a yield cannot be implied.
+    b = bond("30/360 US", rate="0.06", freq=4, issue=date(2001, 1, 31), maturity=date(2001, 10, 31))
+    s = date(2001, 10, 30)
+    assert P.accrued_interest(b, s) == Decimal("15")
+    f = P.prepare(b, s)
+    assert f.times == (0.0,)
+    assert f.dirty_price(0.01) == f.dirty_price(0.20) == pytest.approx(101.5, abs=1e-12)
+    with pytest.raises(P.YieldSolveError, match="yield is undefined"):
+        P.yield_to_maturity(b, s, 100.0)
 
 
 @settings(max_examples=200, deadline=None)
@@ -204,7 +222,14 @@ def test_yield_price_round_trip(bs, y):
     clean = P.clean_price(b, s, y)
     y2 = P.yield_to_maturity(b, s, clean)
     assert y2 == pytest.approx(y, abs=1e-9)
-    assert P.clean_price(b, s, y2) == pytest.approx(clean, abs=1e-9)
+    # The solver stops within DEFAULT_TOL in yield, so the repriced value may move by
+    # up to |dP/dy| * DEFAULT_TOL (about 7.6e-9 for a 39-year bond priced near 379).
+    # Allow twice that, plus 1e-10 for rounding.
+    from bondpricer.risk import risk_measures
+
+    dollar_duration = risk_measures(b, s, y).modified_duration * P.dirty_price(b, s, y)
+    tol = 2 * dollar_duration * P.DEFAULT_TOL + 1e-10
+    assert P.clean_price(b, s, y2) == pytest.approx(clean, abs=tol)
 
 
 @settings(max_examples=200, deadline=None)
