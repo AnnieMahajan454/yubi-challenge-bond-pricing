@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from .daycount import CTX
 from .instrument import FixedRateBond
-from .pricing import DEFAULT_MAX_ITER, DEFAULT_TOL, PricingError, accrued_interest, prepare, yield_from_dirty
+from .pricing import DEFAULT_MAX_ITER, DEFAULT_TOL, PricingError, current_period_index, prepare, yield_from_dirty
 from .risk import risk_from_flows
 
 
@@ -53,7 +53,8 @@ def value_quote(
     else:
         raise PricingError(f"unknown quote type {quote_type!r}")
     risk = risk_from_flows(flows, ytm)
-    next_pay = next(p.payment_date for p in bond.schedule.periods if p.accrual_end > settlement)
+    # The current period is the first whose accrual end is after settlement.
+    next_pay = bond.schedule.periods[current_period_index(bond, settlement)].payment_date
     return Valuation(
         bond_id=bond.identifier,
         settlement=settlement,
@@ -62,7 +63,7 @@ def value_quote(
         clean_price=clean,
         dirty_price=dirty,
         accrued_per_100=flows.accrued,
-        accrued_amount=accrued_interest(bond, settlement),
+        accrued_amount=flows.accrued_amount,
         ytm=ytm,
         macaulay_duration=risk.macaulay_duration,
         modified_duration=risk.modified_duration,

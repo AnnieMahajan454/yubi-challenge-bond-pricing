@@ -23,6 +23,7 @@ Conventions (see README for the reasoning):
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -112,8 +113,9 @@ def coupon_amount(bond: FixedRateBond, period: CouponPeriod) -> Decimal:
 
 def cash_flows(bond: FixedRateBond) -> tuple[CashFlow, ...]:
     out = []
-    for p in bond.schedule.periods:
-        out.append(CashFlow(p.payment_date, p.accrual_start, p.accrual_end, coupon_amount(bond, p), "coupon"))
+    tab = _table(bond)
+    for k, p in enumerate(bond.schedule.periods):
+        out.append(CashFlow(p.payment_date, p.accrual_start, p.accrual_end, tab.coupon(bond, k), "coupon"))
     last = bond.schedule.periods[-1]
     out.append(CashFlow(last.payment_date, last.accrual_start, last.accrual_end, bond.redemption_amount, "redemption"))
     return tuple(out)
@@ -128,19 +130,70 @@ def _check_settlement(bond: FixedRateBond, settlement: date) -> None:
         raise PricingError(f"settlement {settlement} is on or after maturity {bond.maturity_date}")
 
 
+class _PeriodTable:
+    """Per-bond values that do not depend on the settlement date.
+
+    Filled lazily, one period at a time, the first time a quote needs it, and
+    reused by every later quote on the same bond. Each entry is computed with
+    exactly the same Decimal operations as without the cache, so results are
+    bit-for-bit unchanged; only repeated work is avoided. Filling is idempotent,
+    so concurrent readers can at worst compute an entry twice.
+    """
+
+    __slots__ = ("ends", "lengths", "coupons", "last_flow")
+
+    def __init__(self, bond: FixedRateBond):
+        periods = bond.schedule.periods
+        self.ends = tuple(p.accrual_end for p in periods)  # for binary search
+        self.lengths: list[Decimal | None] = [None] * len(periods)  # in coupon periods
+        self.coupons: list[Decimal | None] = [None] * len(periods)  # currency
+        self.last_flow: Decimal | None = None  # final coupon + redemption
+
+    def length(self, bond: FixedRateBond, k: int) -> Decimal:
+        v = self.lengths[k]
+        if v is None:
+            p = bond.schedule.periods[k]
+            v = self.lengths[k] = period_count(bond, p, p.accrual_start, p.accrual_end)
+        return v
+
+    def coupon(self, bond: FixedRateBond, k: int) -> Decimal:
+        v = self.coupons[k]
+        if v is None:
+            v = self.coupons[k] = coupon_amount(bond, bond.schedule.periods[k])
+        return v
+
+    def final_flow(self, bond: FixedRateBond) -> Decimal:
+        if self.last_flow is None:
+            self.last_flow = CTX.add(self.coupon(bond, len(self.ends) - 1), bond.redemption_amount)
+        return self.last_flow
+
+
+def _table(bond: FixedRateBond) -> _PeriodTable:
+    # Stored in the instance __dict__, as functools.cached_property does; equality,
+    # hashing and repr of the frozen dataclass only look at its fields.
+    table = bond.__dict__.get("_period_table")
+    if table is None:
+        table = bond.__dict__["_period_table"] = _PeriodTable(bond)
+    return table
+
+
 def _current_index(bond: FixedRateBond, settlement: date) -> int:
     """Index of the period with accrual_start <= settlement < accrual_end."""
-    for i, p in enumerate(bond.schedule.periods):
-        if p.accrual_start <= settlement < p.accrual_end:
-            return i
-    raise PricingError(f"settlement {settlement} is not inside any coupon period")  # pragma: no cover
+    return bisect_right(_table(bond).ends, settlement)
+
+
+current_period_index = _current_index
+
+
+def _accrued(bond: FixedRateBond, i0: int, settlement: date) -> Decimal:
+    p = bond.schedule.periods[i0]
+    return _interest(bond, year_fraction(bond, p, p.accrual_start, settlement))
 
 
 def accrued_interest(bond: FixedRateBond, settlement: date) -> Decimal:
     """Accrued interest in currency units at ``settlement``."""
     _check_settlement(bond, settlement)
-    p = bond.schedule.periods[_current_index(bond, settlement)]
-    return _interest(bond, year_fraction(bond, p, p.accrual_start, settlement))
+    return _accrued(bond, _current_index(bond, settlement), settlement)
 
 
 # ----------------------------------------------------------------- price / yield
@@ -157,6 +210,7 @@ class DiscountedFlows:
     times: tuple[float, ...]
     amounts: tuple[float, ...]
     accrued: float  # per 100 of face
+    accrued_amount: Decimal = Decimal(0)  # currency, exact
 
     def dirty_price(self, ytm: float) -> float:
         base = 1.0 + ytm / self.frequency
@@ -171,28 +225,27 @@ class DiscountedFlows:
 
 def prepare(bond: FixedRateBond, settlement: date) -> DiscountedFlows:
     _check_settlement(bond, settlement)
+    tab = _table(bond)
     periods = bond.schedule.periods
     i0 = _current_index(bond, settlement)
     scale = CTX.divide(HUNDRED, bond.face_value)
     p0 = periods[i0]
+    last = len(periods) - 1
 
     # remaining part of the current period = whole period - accrued part
-    t = CTX.subtract(
-        period_count(bond, p0, p0.accrual_start, p0.accrual_end),
-        period_count(bond, p0, p0.accrual_start, settlement),
-    )
+    t = CTX.subtract(tab.length(bond, i0), period_count(bond, p0, p0.accrual_start, settlement))
     times, amounts = [], []
-    for k in range(i0, len(periods)):
-        p = periods[k]
+    for k in range(i0, last + 1):
         if k > i0:
-            t = CTX.add(t, period_count(bond, p, p.accrual_start, p.accrual_end))
-        amt = coupon_amount(bond, p)
-        if k == len(periods) - 1:
-            amt = CTX.add(amt, bond.redemption_amount)
+            t = CTX.add(t, tab.length(bond, k))
+        amt = tab.final_flow(bond) if k == last else tab.coupon(bond, k)
         times.append(float(t))
         amounts.append(float(CTX.multiply(amt, scale)))
-    accrued = CTX.multiply(accrued_interest(bond, settlement), scale)
-    return DiscountedFlows(bond.frequency, tuple(times), tuple(amounts), float(accrued))
+    accrued_amount = _accrued(bond, i0, settlement)
+    return DiscountedFlows(
+        bond.frequency, tuple(times), tuple(amounts),
+        float(CTX.multiply(accrued_amount, scale)), accrued_amount,
+    )
 
 
 def dirty_price(bond: FixedRateBond, settlement: date, ytm: float) -> float:
