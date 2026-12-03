@@ -282,9 +282,9 @@ def main() -> None:
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / f"{args.name}.json").write_text(json.dumps(data, indent=2) + "\n")
-    (out / f"{args.name}.md").write_text(to_markdown(data))
-    (out / f"{args.name}_profile.txt").write_text(profile_price_path())
+    (out / f"{args.name}.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    (out / f"{args.name}.md").write_text(to_markdown(data), encoding="utf-8")
+    (out / f"{args.name}_profile.txt").write_text(profile_price_path(), encoding="utf-8")
     print(f"wrote {out / args.name}.*")
 
 

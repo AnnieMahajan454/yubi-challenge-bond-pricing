@@ -48,7 +48,7 @@ def main(base_path: str, cur_path: str, out_path: str | None = None) -> str:
             lines.append(f"| {k} | {bl['p50_us']} | {c['p50_us']} | {bl['p99_us']} | {c['p99_us']} |")
     text = "\n".join(lines) + "\n"
     if out_path:
-        Path(out_path).write_text(text)
+        Path(out_path).write_text(text, encoding="utf-8")
     return text
 
 

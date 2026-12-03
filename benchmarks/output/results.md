@@ -16,7 +16,7 @@ Produced by `benchmarks/bench.py`; workload described in its docstring.
 
 ## Latency per quote (single thread, pooled over repeats)
 
-| scenario | calls | mean µs | p50 µs | p95 µs | p99 µs |
+| scenario | calls | mean Âµs | p50 Âµs | p95 Âµs | p99 Âµs |
 |---|---:|---:|---:|---:|---:|
 | cold_yield | 100000 | 196.6 | 110.3 | 724.6 | 1279.0 |
 | cold_price | 100000 | 268.14 | 159.6 | 944.5 | 1648.3 |
@@ -26,11 +26,11 @@ Produced by `benchmarks/bench.py`; workload described in its docstring.
 
 | mode | repeats | mean / s | sd | 95% CI |
 |---|---:|---:|---:|---|
-| sequential | 5 | 3725.4 | 184.8 | 3496.0 – 3954.8 |
-| batch_w1 | 5 | 3675.6 | 126.3 | 3518.8 – 3832.4 |
-| batch_w2 | 5 | 2928.5 | 127.1 | 2770.7 – 3086.4 |
-| batch_w4 | 5 | 4128.0 | 130.8 | 3965.7 – 4290.3 |
-| batch_w12 | 5 | 5122.8 | 199.2 | 4875.5 – 5370.2 |
+| sequential | 5 | 3725.4 | 184.8 | 3496.0 â€“ 3954.8 |
+| batch_w1 | 5 | 3675.6 | 126.3 | 3518.8 â€“ 3832.4 |
+| batch_w2 | 5 | 2928.5 | 127.1 | 2770.7 â€“ 3086.4 |
+| batch_w4 | 5 | 4128.0 | 130.8 | 3965.7 â€“ 4290.3 |
+| batch_w12 | 5 | 5122.8 | 199.2 | 4875.5 â€“ 5370.2 |
 
 ## Scale (run once, all workers)
 

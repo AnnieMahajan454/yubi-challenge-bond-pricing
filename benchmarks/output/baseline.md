@@ -16,7 +16,7 @@ Produced by `benchmarks/bench.py`; workload described in its docstring.
 
 ## Latency per quote (single thread, pooled over repeats)
 
-| scenario | calls | mean µs | p50 µs | p95 µs | p99 µs |
+| scenario | calls | mean Âµs | p50 Âµs | p95 Âµs | p99 Âµs |
 |---|---:|---:|---:|---:|---:|
 | cold_yield | 100000 | 193.16 | 107.7 | 709.6 | 1252.9 |
 | cold_price | 100000 | 258.39 | 155.1 | 902.4 | 1575.4 |
@@ -26,4 +26,4 @@ Produced by `benchmarks/bench.py`; workload described in its docstring.
 
 | mode | repeats | mean / s | sd | 95% CI |
 |---|---:|---:|---:|---|
-| sequential | 5 | 3669.5 | 332.1 | 3257.2 – 4081.7 |
+| sequential | 5 | 3669.5 | 332.1 | 3257.2 â€“ 4081.7 |
