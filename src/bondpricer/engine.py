@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from .curve import ZeroCurve, curve_dirty_price
 from .daycount import CTX
 from .instrument import FixedRateBond
 from .pricing import DEFAULT_MAX_ITER, DEFAULT_TOL, PricingError, current_period_index, prepare, yield_from_dirty
@@ -38,7 +39,16 @@ def value_quote(
     quote: float,
     tol: float = DEFAULT_TOL,
     max_iter: int = DEFAULT_MAX_ITER,
+    curve: ZeroCurve | None = None,
 ) -> Valuation:
+    """Value one quote.
+
+    quote_type "yield":       quote is the yield; price follows.
+    quote_type "clean_price": quote is the clean price; the yield is solved.
+    quote_type "curve":       quote is a z-spread over ``curve``; the price comes from
+                              discounting each cash flow off the curve, and the yield
+                              and risk are then implied from that price.
+    """
     flows = prepare(bond, settlement)
     if quote_type == "yield":
         ytm = quote
@@ -49,6 +59,12 @@ def value_quote(
             raise PricingError(f"clean price must be positive, got {quote}")
         clean = quote
         dirty = clean + flows.accrued
+        ytm = yield_from_dirty(flows, dirty, tol, max_iter)
+    elif quote_type == "curve":
+        if curve is None:
+            raise PricingError("quote type 'curve' needs a curve")
+        dirty = curve_dirty_price(bond, settlement, curve, quote)
+        clean = dirty - flows.accrued
         ytm = yield_from_dirty(flows, dirty, tol, max_iter)
     else:
         raise PricingError(f"unknown quote type {quote_type!r}")

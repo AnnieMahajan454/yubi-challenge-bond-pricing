@@ -10,5 +10,10 @@ prices or an exchange holiday calendar.
   (SYN-B09) and redemption above par (SYN-B10).
 - `holidays.csv`: the `SYNTH` calendar. Weekends are always non-business days;
   these dates are added on top. `WeekendsOnly` needs no entries.
-- `market.csv`: one quote per row, either a yield (decimal, `0.0702` = 7.02%,
-  compounded at the coupon frequency) or a clean price per 100 face.
+- `market.csv`: one quote per row: a yield (decimal, `0.0702` = 7.02%,
+  compounded at the coupon frequency), a clean price per 100 face, or a
+  z-spread over a named curve (`quote_type` = `curve`, with the curve name in
+  the `curve` column; `0`, `45bp` and `1.2%` are all accepted).
+- `curves.csv`: the synthetic `SYNTH-ZERO` curve, continuously compounded zero
+  rates at pillar tenors in years (ACT/365F from the curve date), upward sloping
+  from 5.60% to 7.15%. It is made up and does not describe any real market.

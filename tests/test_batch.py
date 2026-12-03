@@ -104,9 +104,10 @@ def test_cli_output_same_for_any_worker_count(tmp_path, capsys):
 
     sample = Path(__file__).resolve().parents[1] / "data" / "sample"
     base = ["price", "--bonds", str(sample / "bonds.csv"), "--market", str(sample / "market.csv"),
-            "--holidays", str(sample / "holidays.csv"), "--format", "csv"]
+            "--holidays", str(sample / "holidays.csv"), "--curves", str(sample / "curves.csv"),
+            "--format", "csv"]
     main(base)
     one = capsys.readouterr().out
     main(base + ["--workers", "2"])
     two = capsys.readouterr().out
-    assert one == two and one.count("\n") == 15
+    assert one == two and one.count("\n") == 18

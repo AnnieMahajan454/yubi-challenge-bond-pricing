@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Sequence
 
+from .curve import ZeroCurve
 from .engine import Valuation, value_quote
 from .instrument import FixedRateBond
 from .pricing import DEFAULT_MAX_ITER, DEFAULT_TOL, PricingError
@@ -29,6 +30,7 @@ class Job:
     settlement: date
     quote_type: str
     quote: float
+    curve: ZeroCurve | None = None
 
 
 @dataclass(frozen=True)
@@ -39,7 +41,7 @@ class Outcome:
 
 def _run_one(job: Job, tol: float, max_iter: int) -> Outcome:
     try:
-        return Outcome(value_quote(job.bond, job.settlement, job.quote_type, job.quote, tol, max_iter), "")
+        return Outcome(value_quote(job.bond, job.settlement, job.quote_type, job.quote, tol, max_iter, job.curve), "")
     except PricingError as exc:
         return Outcome(None, f"{type(exc).__name__}: {exc}")
 

@@ -7,8 +7,11 @@ bonds.csv     one term sheet per row
                         (WeekendsOnly), redemption (100), eom (true),
                         first_coupon, penultimate_coupon
 holidays.csv  calendar, date[, name]  - holidays per named calendar
-market.csv    bond_id, settlement_date, quote_type, quote
-              quote_type: "yield" or "clean_price"
+market.csv    bond_id, settlement_date, quote_type, quote[, curve]
+              quote_type: "yield", "clean_price", or "curve" (quote is then a
+              z-spread over the named curve: 0.0045, 0.45% or 45bp)
+curves.csv    curve, reference_date, tenor_years, zero_rate
+              continuously compounded zero rates, ACT/365F pillar times
 
 Headers are matched case-insensitively. Day counts and business-day rules
 accept common aliases (see daycount.parse_day_count). Rates may be decimals
@@ -28,6 +31,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from .calendars import HolidayCalendar
+from .curve import CurveError, ZeroCurve
 from .instrument import FixedRateBond, TermSheetError
 
 BOND_REQUIRED = ("id", "face_value", "coupon_rate", "frequency", "issue_date", "maturity_date", "day_count")
@@ -41,7 +45,7 @@ BOND_OPTIONAL = {
 }
 BOND_COLUMNS = BOND_REQUIRED + tuple(BOND_OPTIONAL)
 MARKET_COLUMNS = ("bond_id", "settlement_date", "quote_type", "quote")
-QUOTE_TYPES = ("yield", "clean_price")
+QUOTE_TYPES = ("yield", "clean_price", "curve")
 
 _FREQ_WORDS = {
     "annual": 1, "annually": 1, "yearly": 1,
@@ -62,6 +66,7 @@ class Quote:
     quote_type: str
     value: float
     row: int
+    curve: str = ""
 
 
 def _parse_date(text: str, where: str) -> date:
@@ -106,6 +111,14 @@ def parse_rate(text: str, name: str, where: str) -> Decimal:
             f"({d / 100}) or with a percent sign ({t}%)"
         )
     return d
+
+
+def parse_spread(text: str, where: str) -> Decimal:
+    """z-spread: '45bp' -> 0.0045, '0.45%' -> 0.0045, '0.0045' -> 0.0045."""
+    t = text.strip().lower()
+    if t.endswith("bp") or t.endswith("bps"):
+        return _parse_number(t.rstrip("s")[:-2], "z-spread", where) / Decimal(10000)
+    return parse_rate(text, "z-spread", where)
 
 
 def parse_frequency(text: str, where: str) -> int:
@@ -188,14 +201,42 @@ def load_bonds(path: Path, calendars: dict[str, HolidayCalendar]) -> dict[str, F
 
 def load_market(path: Path) -> list[Quote]:
     quotes = []
-    for line, row in _rows(Path(path), MARKET_COLUMNS):
+    for line, row in _rows(Path(path), MARKET_COLUMNS, {"curve": ""}):
         where = f"{path}:{line}"
         qt = row["quote_type"].strip().lower().replace(" ", "_")
         if qt not in QUOTE_TYPES:
             raise InputError(f"{where}: quote_type must be one of {QUOTE_TYPES}, got {qt!r}")
+        curve = row["curve"].strip()
         if qt == "yield":
             value = parse_rate(row["quote"], "yield", where)
+        elif qt == "curve":
+            if not curve:
+                raise InputError(f"{where}: quote_type 'curve' needs a curve name in the curve column")
+            value = parse_spread(row["quote"], where)
         else:
             value = _parse_number(row["quote"], "clean price", where)
-        quotes.append(Quote(row["bond_id"].strip(), _parse_date(row["settlement_date"], where), qt, float(value), line))
+        quotes.append(Quote(row["bond_id"].strip(), _parse_date(row["settlement_date"], where), qt, float(value),
+                            line, curve))
     return quotes
+
+
+def load_curves(path: Path | None) -> dict[str, ZeroCurve]:
+    pillars: dict[str, list] = defaultdict(list)
+    refs: dict[str, date] = {}
+    if path is None:
+        return {}
+    for line, row in _rows(Path(path), ("curve", "reference_date", "tenor_years", "zero_rate")):
+        where = f"{path}:{line}"
+        name = row["curve"].strip()
+        ref = _parse_date(row["reference_date"], where)
+        if refs.setdefault(name, ref) != ref:
+            raise InputError(f"{where}: curve {name!r} has more than one reference_date")
+        tenor = _parse_number(row["tenor_years"], "tenor_years", where)
+        pillars[name].append((float(tenor), float(parse_rate(row["zero_rate"], "zero_rate", where))))
+    curves = {}
+    for name, pts in pillars.items():
+        try:
+            curves[name] = ZeroCurve.from_pillars(name, refs[name], pts)
+        except CurveError as exc:
+            raise InputError(f"{path}: {exc}") from exc
+    return curves

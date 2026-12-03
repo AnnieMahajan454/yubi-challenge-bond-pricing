@@ -26,4 +26,5 @@ RUN python -m pytest -p no:cacheprovider
 CMD ["bondpricer", "price", \
      "--bonds", "data/sample/bonds.csv", \
      "--market", "data/sample/market.csv", \
-     "--holidays", "data/sample/holidays.csv"]
+     "--holidays", "data/sample/holidays.csv", \
+     "--curves", "data/sample/curves.csv"]

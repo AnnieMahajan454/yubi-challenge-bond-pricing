@@ -9,13 +9,13 @@ import pytest
 
 from bondpricer.cli import main
 from bondpricer.engine import value_quote
-from bondpricer.inputs import InputError, load_bonds, load_holidays, load_market
+from bondpricer.inputs import InputError, load_bonds, load_curves, load_holidays, load_market, parse_spread
 from qlref import QLBond, stub_reference_differs
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / "data" / "sample"
 ARGS = ["--bonds", str(SAMPLE / "bonds.csv"), "--market", str(SAMPLE / "market.csv"),
-        "--holidays", str(SAMPLE / "holidays.csv")]
+        "--holidays", str(SAMPLE / "holidays.csv"), "--curves", str(SAMPLE / "curves.csv")]
 
 HEADER = ("id,face_value,coupon_rate,frequency,issue_date,maturity_date,day_count,"
           "business_day_convention,calendar,redemption,eom,first_coupon,penultimate_coupon\n")
@@ -45,10 +45,13 @@ def test_sample_run_succeeds(capsys):
 def test_sample_quotes_match_quantlib():
     """Every sample quote, re-priced independently with QuantLib."""
     bonds = load_bonds(SAMPLE / "bonds.csv", load_holidays(SAMPLE / "holidays.csv"))
+    curves = load_curves(SAMPLE / "curves.csv")
     for q in load_market(SAMPLE / "market.csv"):
         b = bonds[q.bond_id]
         assert not stub_reference_differs(b)
-        v = value_quote(b, q.settlement, q.quote_type, q.value)
+        # Curve rows: the price comes off the curve (checked against QuantLib in
+        # test_curve); here the implied yield and risk are checked like any other row.
+        v = value_quote(b, q.settlement, q.quote_type, q.value, curve=curves.get(q.curve))
         ref = QLBond(b)
         assert v.dirty_price == pytest.approx(ref.dirty_price(q.settlement, v.ytm), abs=1e-9)
         assert v.accrued_per_100 == pytest.approx(ref.accrued_per_100(q.settlement), abs=1e-10)
@@ -165,3 +168,43 @@ def test_row_failure_reports_error_and_no_numbers(tmp_path, capsys, market_row, 
 
 def test_input_error_is_value_error():
     assert issubclass(InputError, ValueError)
+
+
+# ---------------------------------------------------------------- zero curves
+
+
+CURVES = "curve,reference_date,tenor_years,zero_rate\nC1,2026-06-15,0,5%\nC1,2026-06-15,10,6%\n"
+BONDS_ONE = HEADER + GOOD
+
+
+@pytest.mark.parametrize("text,expected", [("45bp", "0.0045"), ("45 bps", "0.0045"), ("0.45%", "0.0045"),
+                                           ("0.0045", "0.0045"), ("-10bp", "-0.001")])
+def test_parse_spread(text, expected):
+    from decimal import Decimal
+    assert parse_spread(text, "x") == Decimal(expected)
+
+
+def test_curve_quote_prices(tmp_path, capsys):
+    market = "bond_id,settlement_date,quote_type,quote,curve\nX1,2026-06-15,curve,25bp,C1\n"
+    code, out, err = run(["price", "--bonds", write(tmp_path, "b.csv", BONDS_ONE), "--market",
+                          write(tmp_path, "m.csv", market), "--curves", write(tmp_path, "c.csv", CURVES),
+                          "--format", "json"], capsys)
+    assert code == 0, err
+    row = json.loads(out)[0]
+    assert row["error"] == "" and row["quote_type"] == "curve"
+
+
+@pytest.mark.parametrize("market,curves,message", [
+    ("bond_id,settlement_date,quote_type,quote,curve\nX1,2026-06-15,curve,25bp,\n", CURVES, "needs a curve name"),
+    ("bond_id,settlement_date,quote_type,quote,curve\nX1,2026-06-15,curve,25bp,NOPE\n", CURVES, "not in the curves"),
+    ("bond_id,settlement_date,quote_type,quote,curve\nX1,2026-06-15,curve,25bp,C1\n",
+     "curve,reference_date,tenor_years,zero_rate\nC1,2026-06-15,1,5%\nC1,2026-07-15,2,5%\n",
+     "more than one reference_date"),
+    ("bond_id,settlement_date,quote_type,quote,curve\nX1,2026-06-15,curve,25bp,C1\n",
+     "curve,reference_date,tenor_years,zero_rate\nC1,2026-06-15,1,5%\nC1,2026-06-15,1,6%\n",
+     "strictly increasing"),
+])
+def test_bad_curve_inputs_are_rejected(tmp_path, capsys, market, curves, message):
+    code, _, err = run(["price", "--bonds", write(tmp_path, "b.csv", BONDS_ONE), "--market",
+                        write(tmp_path, "m.csv", market), "--curves", write(tmp_path, "c.csv", curves)], capsys)
+    assert code == 2 and message in err

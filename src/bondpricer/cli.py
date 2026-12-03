@@ -20,7 +20,7 @@ from decimal import ROUND_HALF_EVEN, Decimal
 
 from .batch import Job, Outcome, resolve_workers, value_many
 from .engine import Valuation
-from .inputs import InputError, load_bonds, load_holidays, load_market
+from .inputs import InputError, load_bonds, load_curves, load_holidays, load_market
 from .pricing import DEFAULT_MAX_ITER, DEFAULT_TOL, cash_flows
 
 DP = 10  # decimal places in printed output
@@ -77,8 +77,12 @@ def cmd_price(args) -> int:
     calendars = load_holidays(args.holidays)
     bonds = load_bonds(args.bonds, calendars)
     quotes = load_market(args.market)
+    curves = load_curves(args.curves)
+    for q in quotes:
+        if q.curve and q.curve not in curves:
+            raise InputError(f"{args.market}:{q.row}: curve {q.curve!r} is not in the curves file")
     known = [q for q in quotes if q.bond_id in bonds]
-    jobs = [Job(bonds[q.bond_id], q.settlement, q.quote_type, q.value) for q in known]
+    jobs = [Job(bonds[q.bond_id], q.settlement, q.quote_type, q.value, curves.get(q.curve)) for q in known]
     outcomes = iter(value_many(jobs, args.workers, args.tol, args.max_iter))
     rows, failed = [], 0
     for q in quotes:
@@ -126,6 +130,7 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--bonds", required=True, help="term sheets CSV")
     pp.add_argument("--market", required=True, help="quotes CSV (yield or clean_price)")
     pp.add_argument("--holidays", help="holiday calendar CSV")
+    pp.add_argument("--curves", help="zero curves CSV (for quote_type curve)")
     pp.add_argument("--format", choices=("table", "csv", "json"), default="table")
     pp.add_argument("--output", help="write to this file instead of stdout")
     pp.add_argument("--tol", type=float, default=DEFAULT_TOL, help=f"yield solver tolerance (default {DEFAULT_TOL})")
