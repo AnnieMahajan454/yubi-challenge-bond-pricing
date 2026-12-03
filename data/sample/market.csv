@@ -1,0 +1,15 @@
+bond_id,settlement_date,quote_type,quote
+SYN-B01,2026-06-15,clean_price,101.375
+SYN-B01,2026-06-15,yield,0.0702
+SYN-B02,2026-06-15,yield,0.0675
+SYN-B03,2026-06-15,clean_price,99.82
+SYN-B04,2026-06-15,yield,0.0698
+SYN-B05,2026-06-15,clean_price,98.6
+SYN-B06,2026-06-15,yield,0.0391
+SYN-B07,2026-06-15,clean_price,100.9
+SYN-B08,2026-06-15,yield,0.0731
+SYN-B09,2026-06-15,clean_price,63.25
+SYN-B10,2026-06-15,yield,0.0815
+SYN-B11,2026-06-15,clean_price,96.4
+SYN-B12,2026-06-15,yield,0.0665
+SYN-B05,2026-11-02,clean_price,99.1
