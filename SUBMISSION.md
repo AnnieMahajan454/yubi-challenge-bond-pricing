@@ -1,73 +1,81 @@
-# Problem 1 – High-Precision Bond Pricing Engine
+**Submission Header:** Problem 1 – High-Precision Bond Pricing Engine\
+**Candidate Name:** Annie Mahajan\
+**Institution & Roll Identifier:** Vellore Institute of Technology | 23BRS1121\
+**GitHub Repository Link:** <https://github.com/AnnieMahajan454/yubi-challenge-bond-pricing>\
+**Target Commit Hash:** recorded in the next commit
 
-- **Candidate Name:** Annie Mahajan
-- **Institution & Roll Identifier:** Vellore Institute of Technology & 23BRS1121
-- **GitHub Repository Link:** https://github.com/AnnieMahajan454/yubi-challenge-bond-pricing
-- **Target Commit Hash:** 15f3baf976aebc6ee98af46b6c5431bbc89fa8d5
+## 1. Problem Definition
 
-## 1. Problem definition
+Value fixed-coupon bonds from term sheets and market data (accrued, clean/dirty price, yield, risk), deterministically and verifiably against an independent reference. I read "price elasticity of demand" as **price sensitivity to yield** (duration, convexity, DV01); no demand model.
 
-Price plain fixed-coupon bonds from a term sheet and settlement date (accrued, clean/dirty price, yield, risk), with every number checkable against an independent reference. "Price elasticity of demand" is not a bond-pricing quantity; I read it as **price sensitivity to yield** (duration, convexity, DV01). No demand model.
+## 2. Solution Approach with usecase
 
-## 2. Solution approach
+**Use case:** a desk re-marks its bond book at end of day and checks the cash amount of trades settling tomorrow.
 
-The user supplies CSV term sheets, holidays and quotes (yield or clean price); each bond is validated, scheduled backward from maturity, and each quote valued.
+1. Export term sheets, holidays, quotes (yield, clean price, or z-spread over a named zero curve) and curves as CSV.
+2. Bad input stops the run (exit 2) naming file and line.
+3. Each quote is valued independently; a failing row gets an error, never a number (exit 1).
+4. Output: table, CSV or JSON.
 
 Trade-offs:
 
-- **Decimal vs float:** day counts, coupons and accrued are `Decimal` (fixed 34-digit context); discounting and the solver use doubles, since `Decimal` powers are too slow inside iterations.
-- **Street-convention yield:** discounting in coupon periods measured with the bond's own day count, reproducible in QuantLib.
-- **Accrue on unadjusted dates, pay on adjusted dates**, so holidays never change coupon amounts.
+- **Decimal for money, float for discounting:** coupons and accrued are exact (34-digit `Decimal`); the solver iterates in doubles, where `Decimal` is too slow.
+- **Accrue on unadjusted, pay on adjusted dates**, so holidays never change coupon amounts.
+- **Strict inputs:** common spellings (`ACT/365 Fixed`, `MF`, `7.25%`) accepted; ambiguous ones (`30/360`, `ACT/ACT`) rejected, not guessed.
 
-## 3. User interface
+## 3. User Interface Design
 
-```sh
-make run    # docker build (runs every test), then prices the sample
-bondpricer price --bonds data/sample/bonds.csv --market data/sample/market.csv --holidays data/sample/holidays.csv
-```
+CLI. `make run` builds the image (running every test) and prices the sample. `bondpricer price --bonds … --market … --holidays … --curves … [--workers N]`. Example: SYN-B01, clean 101.375 on 2026-06-15 → dirty 104.3958333333, YTM 0.0701163653.
 
-Example: SYN-B01 at clean 101.375 on 2026-06-15 gives dirty 104.3958333333, YTM 0.0701163653. Exit codes: 0 all priced, 1 some rows failed (error, no numbers), 2 bad input.
+## 4. System Architecture & Technical Approach
 
-## 4. Architecture and math
+Thin I/O (`inputs`, `cli`) over a pure core of immutable dataclasses (`instrument`, `schedule`, `calendars`, `daycount`, `pricing`, `curve`, `risk`, `engine`, `batch`).
 
-I/O (`inputs`, `cli`) sits over a pure core of immutable dataclasses: `instrument` → `schedule` → `calendars`; `engine` → `pricing` → `daycount`; `risk`.
+- Coupon = F·c·τ(period); ICMA stubs use notional periods; accrued = F·c·τ(start, settlement).
+- Yield: P = Σ aᵢ(1+y/f)^(−tᵢ), tᵢ in coupon periods. Curve: P = Σ aᵢ·D(payment)/D(settlement), D = e^(−(z(t)+s)t).
+- Analytic duration, convexity, DV01.
+- YTM: Brent on an expanded bracket (price strictly decreasing): cannot escape, converges superlinearly; tolerance 1e-12, ≤100 iterations, else an error.
 
-- Coupon = F·c·τ(period); ICMA stubs use notional periods on the roll grid. Accrued = F·c·τ(start, settlement); clean = dirty − accrued.
-- P(y) = Σ aᵢ(1 + y/f)^(−tᵢ), tᵢ in coupon periods.
-- Macaulay = Σ(tᵢ/f)aᵢvᵗⁱ/P; modified = Macaulay/(1 + y/f); convexity = Σaᵢtᵢ(tᵢ+1)vᵗⁱ⁺²/(f²P); DV01 = modified·P·10⁻⁴ (analytic).
-- YTM: Brent's method on an expanded bracket (P strictly decreasing); unlike Newton it cannot leave the bracket, yet converges superlinearly. Tolerance 1e-12, ≤100 iterations, else an error.
+Per-bond Decimal period data is cached lazily; repeat quotes only redo float discounting. `--workers` sends ordered chunks of term sheets to processes.
 
-Schedule dates are computed from an anchor, so days never drift; cash flows become flat float tuples once, keeping solver iterations cheap.
+## 5. Invariants, Concurrency & Edge Conditions
 
-## 5. Invariants, concurrency and edge cases
+216 tests against QuantLib 1.44 (day counts, schedules, prices, yields, risk, zero-curve NPV) and hand-worked values. Hypothesis invariants: price strictly decreasing in yield and spread; par at issue; price→yield→price round trip; accrued zero on coupon dates; risk equals finite differences; coupon totals match closed form. Docker runs them with fixed seeds.
 
-145 tests. Property tests (hypothesis) check: price strictly decreasing in yield; price 100 at par yield at issue (ICMA, and 30/360 with roll day ≤ 28; a test shows ACT/360 fails it); price → yield → price within 1e-9; accrued zero on coupon dates and linear under ACT; risk measures match finite differences within derived tolerances; total coupons equal the closed-form total per convention.
+Edge cases: leap years, February month ends, 30/360 31st rules, double stubs, weekend plus holiday, zero time left, malformed CSVs, non-positive prices, non-convergence.
 
-References: QuantLib 1.44 and hand-computed values. Documented difference: QuantLib steps stub reference periods from the stub date; I extend the roll grid (~1% of generated bonds, hand-tested).
+Concurrency: no shared mutable state; output identical for 1, 2 and 3 workers, across processes and decimal contexts (tested).
 
-Edge cases: leap years, end of February, 30/360 31st rules, stubs at both ends, weekend plus holiday, invalid dates, maturity before issue, zero or negative face, non-positive prices, non-convergent solve. Output is identical across processes and decimal contexts (tested), and Linux vs Windows (checked once).
+## 6. Empirical Benchmarks & Performance Metrics
 
-Concurrency: no shared mutable state; concurrent runs were not tested.
+i7-1255U (2 performance + 8 efficiency cores), Windows 11, Python 3.11.9, not isolated. 20,000 synthetic bonds (fixed seed, all conventions, 1–30y), 5 repeats, 95% CI (Student t). Baseline: same script on commit db74ead.
 
-## 6. Benchmarks
+| clean-price quotes/s | mean | 95% CI | vs baseline |
+|---|---:|---|---:|
+| baseline, 1 process | 3,670 | 3,257–4,082 | — |
+| current, 1 process | 3,725 | 3,496–3,955 | 1.02× |
+| current, 12 workers | 5,123 | 4,876–5,370 | 1.40× |
 
-Single thread; Python 3.11.9, Windows 11, Intel Core i7-1255U laptop (not isolated); synthetic bonds, fixed seed.
+Two workers are slower (0.80×). Caching cut warm-quote p50 from 107 to 44 µs (p99 1,222 → 445). Cold p50/p95/p99: 110/725/1,279 µs (yield), 160/945/1,648 µs (solve). 100k bonds, 12 workers: 17.7 s.
 
-| bonds | quote | per s | p50 µs | p95 µs | p99 µs |
-| ---: | --- | ---: | ---: | ---: | ---: |
-| 100,000 | yield | 1,721.7 | 292.5 | 2,176.2 | 4,261.6 |
-| 100,000 | price (solve) | 1,046.6 | 500.4 | 3,403.9 | 7,111.9 |
+## 7. Trade-Off Analysis & Scalability Limits
 
-Other sizes: `benchmarks/output/`. No baseline run; no speedup claimed.
+Exact Decimal costs speed (about half the cold profile) but removes rounding disputes on cash. The cache trades memory for 2.4× faster repeat quotes.
 
-## 7. Trade-offs and scalability
+At 10× (1M bonds):
 
-Per-quote latency was flat from 10k to 100k bonds; 100k price quotes took 95.5 s, so 1M extrapolates (unmeasured) to ~16 minutes on one core. Profile: per-period Decimal work 52%, solver price evaluations 35%; long monthly bonds drive p99. Remediation: shard across processes (pure core, no locks), cache prepared flows, vectorise discounting (NumPy), seed the solver with a Newton step. Memory was not measured.
+1. **Memory:** each bond builds its schedule at load to validate stubs: 1.28 GB per 100k, ~13 GB for 1M.
+2. **Duplicate work:** workers rebuild schedules (288 µs per bond, more than pricing). Shipping schedules instead measured slower (2,394 vs 5,761/s).
+3. **Overhead:** 0.67 s process start-up on Windows; efficiency cores.
 
-## 8. AI assistance audit log
+Remediation: stream term-sheet chunks so workers validate, price and discard (bounded memory, one build); persistent pool; NumPy array schedules with vectorised discounting.
 
-Tool: Claude Code in VS Code, model Claude Opus 5.5. The AI wrote code and tests; I set conventions, reviewed.
+## 8. AI Assistance Audit Log
 
-**Main error:** the AI computed a front stub's notional period by stepping back from the period's end date. For a bond maturing 31 March with end-of-month off, that gave 30 Sep → 30 Mar, marking a regular period as a stub. A hypothesis case failed against QuantLib (100.00997 vs 100.01); printing notional dates showed 30 Mar, not 31 Mar. Fix: derive them from the anchor; regression test added.
+Claude Code (model Claude Opus 5.5) wrote code and tests; I chose conventions and reviewed.
 
-Other real errors: coupons used Python's ambient Decimal context (fixed); zero clean price accepted (now rejected); test expectations at 28 digits; a QuantLib setup miscounting one schedule; a too-tight finite-difference tolerance. No library value was changed to make a test pass.
+- **Main error:** a front stub's notional period was stepped back from the period end; for a 31 March maturity without end-of-month, 30 Sep → 30 Mar marked a regular period as a stub. A hypothesis case failed against QuantLib (100.00997 vs 100.01). Fix: derive dates from the anchor; regression test.
+- **Wrong prediction:** shipping prebuilt schedules to workers was expected to help; measured 2.4× slower, dropped.
+- **Regression:** an eager cache cut cold throughput 5,788 → 3,932/s; made lazy.
+
+No expected value was changed to make a test pass.
