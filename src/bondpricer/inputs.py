@@ -1,9 +1,21 @@
 """CSV input loading. This is the only module (with cli.py) that touches files.
 
-bonds.csv     one term sheet per row (columns in BOND_COLUMNS)
-holidays.csv  calendar,date[,name]   - holidays per named calendar
-market.csv    bond_id,settlement_date,quote_type,quote
-              quote_type is "yield" (decimal, 0.0725 = 7.25%) or "clean_price" (per 100 face)
+bonds.csv     one term sheet per row
+              required: id, face_value, coupon_rate, frequency, issue_date,
+                        maturity_date, day_count
+              optional: business_day_convention (Following), calendar
+                        (WeekendsOnly), redemption (100), eom (true),
+                        first_coupon, penultimate_coupon
+holidays.csv  calendar, date[, name]  - holidays per named calendar
+market.csv    bond_id, settlement_date, quote_type, quote
+              quote_type: "yield" or "clean_price"
+
+Headers are matched case-insensitively. Day counts and business-day rules
+accept common aliases (see daycount.parse_day_count). Rates may be decimals
+(0.0725) or percentages with a sign (7.25%); a bare number above 1 is
+rejected as a likely percent/decimal mix-up rather than read as 725%.
+Frequency may be a number (1, 2, 4, 12) or a word (annual, semi-annual,
+quarterly, monthly). Dates are ISO (YYYY-MM-DD), which is unambiguous.
 """
 
 from __future__ import annotations
@@ -12,19 +24,31 @@ import csv
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from .calendars import HolidayCalendar
 from .instrument import FixedRateBond, TermSheetError
 
-BOND_COLUMNS = (
-    "id", "face_value", "coupon_rate", "frequency", "issue_date", "maturity_date",
-    "day_count", "business_day_convention", "calendar", "redemption", "eom",
-    "first_coupon", "penultimate_coupon",
-)
+BOND_REQUIRED = ("id", "face_value", "coupon_rate", "frequency", "issue_date", "maturity_date", "day_count")
+BOND_OPTIONAL = {
+    "business_day_convention": "Following",
+    "calendar": "WeekendsOnly",
+    "redemption": "100",
+    "eom": "true",
+    "first_coupon": "",
+    "penultimate_coupon": "",
+}
+BOND_COLUMNS = BOND_REQUIRED + tuple(BOND_OPTIONAL)
 MARKET_COLUMNS = ("bond_id", "settlement_date", "quote_type", "quote")
 QUOTE_TYPES = ("yield", "clean_price")
+
+_FREQ_WORDS = {
+    "annual": 1, "annually": 1, "yearly": 1,
+    "semiannual": 2, "semiannually": 2, "halfyearly": 2,
+    "quarterly": 4,
+    "monthly": 12,
+}
 
 
 class InputError(ValueError):
@@ -60,14 +84,62 @@ def _parse_bool(text: str, where: str) -> bool:
     raise InputError(f"{where}: invalid boolean {text!r}")
 
 
-def _rows(path: Path, required: tuple[str, ...]):
-    with open(path, newline="", encoding="utf-8") as fh:
-        reader = csv.DictReader(fh)
-        missing = [c for c in required if c not in (reader.fieldnames or [])]
+def _parse_number(text: str, name: str, where: str) -> Decimal:
+    try:
+        d = Decimal(text.strip().replace(",", ""))
+    except InvalidOperation as exc:
+        raise InputError(f"{where}: {name} is not a number: {text!r}") from exc
+    if not d.is_finite():
+        raise InputError(f"{where}: {name} must be finite, got {text!r}")
+    return d
+
+
+def parse_rate(text: str, name: str, where: str) -> Decimal:
+    """'0.0725' or '7.25%' -> Decimal('0.0725'). A bare value above 1 is rejected."""
+    t = text.strip()
+    if t.endswith("%"):
+        return _parse_number(t[:-1], name, where) / Decimal(100)
+    d = _parse_number(t, name, where)
+    if abs(d) > 1:
+        raise InputError(
+            f"{where}: {name} {t} looks like a percentage; write it as a decimal "
+            f"({d / 100}) or with a percent sign ({t}%)"
+        )
+    return d
+
+
+def parse_frequency(text: str, where: str) -> int:
+    t = "".join(ch for ch in text.strip().lower() if ch not in " -_")
+    if t in _FREQ_WORDS:
+        return _FREQ_WORDS[t]
+    try:
+        return int(t)
+    except ValueError as exc:
+        raise InputError(
+            f"{where}: frequency must be 1, 2, 4, 12 or annual/semi-annual/quarterly/monthly, got {text!r}"
+        ) from exc
+
+
+def _rows(path: Path, required: tuple[str, ...], optional: dict[str, str] | None = None):
+    """Yield (line number, row) with lower-cased headers and defaults filled in."""
+    optional = optional or {}
+    with open(path, newline="", encoding="utf-8-sig") as fh:
+        reader = csv.reader(fh)
+        try:
+            header = [h.strip().lower() for h in next(reader)]
+        except StopIteration:
+            raise InputError(f"{path}: file is empty") from None
+        missing = [c for c in required if c not in header]
         if missing:
             raise InputError(f"{path}: missing columns {missing}")
-        for i, row in enumerate(reader, start=2):  # header is line 1
-            yield i, row
+        for line, values in enumerate(reader, start=2):  # header is line 1
+            if not any(v.strip() for v in values):
+                continue  # blank line
+            row = dict(zip(header, values))
+            for col, default in optional.items():
+                if not (row.get(col) or "").strip():
+                    row[col] = default
+            yield line, row
 
 
 def load_holidays(path: Path | None) -> dict[str, HolidayCalendar]:
@@ -80,36 +152,32 @@ def load_holidays(path: Path | None) -> dict[str, HolidayCalendar]:
 
 def load_bonds(path: Path, calendars: dict[str, HolidayCalendar]) -> dict[str, FixedRateBond]:
     bonds: dict[str, FixedRateBond] = {}
-    for line, row in _rows(Path(path), BOND_COLUMNS):
+    for line, row in _rows(Path(path), BOND_REQUIRED, BOND_OPTIONAL):
         where = f"{path}:{line}"
         bond_id = row["id"].strip()
         if not bond_id:
             raise InputError(f"{where}: empty id")
         if bond_id in bonds:
             raise InputError(f"{where}: duplicate bond id {bond_id!r}")
-        cal_name = row["calendar"].strip() or "WeekendsOnly"
+        cal_name = row["calendar"].strip()
         cal = calendars.get(cal_name)
         if cal is None:
             if cal_name != "WeekendsOnly":
                 raise InputError(f"{where}: calendar {cal_name!r} has no entries in the holiday file")
             cal = HolidayCalendar()
         try:
-            freq = int(row["frequency"])
-        except ValueError as exc:
-            raise InputError(f"{where}: frequency must be an integer, got {row['frequency']!r}") from exc
-        try:
             bonds[bond_id] = FixedRateBond(
                 identifier=bond_id,
-                face_value=row["face_value"].strip(),
-                coupon_rate=row["coupon_rate"].strip(),
-                frequency=freq,
+                face_value=_parse_number(row["face_value"], "face_value", where),
+                coupon_rate=parse_rate(row["coupon_rate"], "coupon_rate", where),
+                frequency=parse_frequency(row["frequency"], where),
                 issue_date=_parse_date(row["issue_date"], where),
                 maturity_date=_parse_date(row["maturity_date"], where),
                 day_count=row["day_count"].strip(),
                 business_day_convention=row["business_day_convention"].strip(),
                 calendar=cal,
-                redemption=(row["redemption"] or "100").strip(),
-                eom=_parse_bool(row["eom"] or "true", where),
+                redemption=_parse_number(row["redemption"], "redemption", where),
+                eom=_parse_bool(row["eom"], where),
                 first_coupon=_optional_date(row["first_coupon"], where),
                 penultimate_coupon=_optional_date(row["penultimate_coupon"], where),
             )
@@ -122,12 +190,12 @@ def load_market(path: Path) -> list[Quote]:
     quotes = []
     for line, row in _rows(Path(path), MARKET_COLUMNS):
         where = f"{path}:{line}"
-        qt = row["quote_type"].strip().lower()
+        qt = row["quote_type"].strip().lower().replace(" ", "_")
         if qt not in QUOTE_TYPES:
             raise InputError(f"{where}: quote_type must be one of {QUOTE_TYPES}, got {qt!r}")
-        try:
-            value = float(Decimal(row["quote"].strip()))
-        except Exception as exc:
-            raise InputError(f"{where}: quote is not a number: {row['quote']!r}") from exc
-        quotes.append(Quote(row["bond_id"].strip(), _parse_date(row["settlement_date"], where), qt, value, line))
+        if qt == "yield":
+            value = parse_rate(row["quote"], "yield", where)
+        else:
+            value = _parse_number(row["quote"], "clean price", where)
+        quotes.append(Quote(row["bond_id"].strip(), _parse_date(row["settlement_date"], where), qt, float(value), line))
     return quotes

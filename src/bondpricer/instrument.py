@@ -7,8 +7,8 @@ from datetime import date
 from decimal import Decimal
 from functools import cached_property
 
-from .calendars import BusinessDayConvention, HolidayCalendar
-from .daycount import CTX, DayCount
+from .calendars import BusinessDayConvention, HolidayCalendar, parse_business_day_convention
+from .daycount import CTX, DayCount, parse_day_count
 from .schedule import VALID_FREQUENCIES, Schedule, generate_schedule
 
 
@@ -61,15 +61,13 @@ class FixedRateBond:
         set_("coupon_rate", _decimal("coupon_rate", self.coupon_rate))
         set_("redemption", _decimal("redemption", self.redemption))
         try:
-            set_("day_count", DayCount(self.day_count))
+            set_("day_count", parse_day_count(self.day_count))
         except ValueError as exc:
-            raise TermSheetError(f"unknown day count {self.day_count!r}") from exc
+            raise TermSheetError(str(exc)) from exc
         try:
-            set_("business_day_convention", BusinessDayConvention(self.business_day_convention))
+            set_("business_day_convention", parse_business_day_convention(self.business_day_convention))
         except ValueError as exc:
-            raise TermSheetError(
-                f"unknown business-day convention {self.business_day_convention!r}"
-            ) from exc
+            raise TermSheetError(str(exc)) from exc
 
         if self.face_value <= 0:
             raise TermSheetError(f"face_value must be positive, got {self.face_value}")

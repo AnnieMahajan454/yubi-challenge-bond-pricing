@@ -57,3 +57,33 @@ class HolidayCalendar:
                 return d
             d += one
         raise ValueError(f"calendar {self.name!r} has no business day near {d}")
+
+
+_BDC_ALIASES = {
+    "UNADJUSTED": BusinessDayConvention.UNADJUSTED,
+    "NONE": BusinessDayConvention.UNADJUSTED,
+    "FOLLOWING": BusinessDayConvention.FOLLOWING,
+    "F": BusinessDayConvention.FOLLOWING,
+    "MODIFIEDFOLLOWING": BusinessDayConvention.MODIFIED_FOLLOWING,
+    "MODFOLLOWING": BusinessDayConvention.MODIFIED_FOLLOWING,
+    "MF": BusinessDayConvention.MODIFIED_FOLLOWING,
+    "PRECEDING": BusinessDayConvention.PRECEDING,
+    "P": BusinessDayConvention.PRECEDING,
+    "MODIFIEDPRECEDING": BusinessDayConvention.MODIFIED_PRECEDING,
+    "MODPRECEDING": BusinessDayConvention.MODIFIED_PRECEDING,
+    "MP": BusinessDayConvention.MODIFIED_PRECEDING,
+}
+
+
+def parse_business_day_convention(name: str | BusinessDayConvention) -> BusinessDayConvention:
+    """Map a convention name to the enum, ignoring case, spaces, '-' and '_'
+    ('Modified Following', 'modified_following' and 'MF' are the same)."""
+    if isinstance(name, BusinessDayConvention):
+        return name
+    key = "".join(ch for ch in str(name).upper() if ch.isalnum())
+    if key in _BDC_ALIASES:
+        return _BDC_ALIASES[key]
+    raise ValueError(
+        f"unknown business-day convention {name!r}; expected one of "
+        f"{', '.join(c.value for c in BusinessDayConvention)}"
+    )

@@ -94,7 +94,7 @@ def test_cashflows_command(capsys):
         ("X1,1000,0.05,2,2024-01-15,2020-01-15,30/360 US,Following,,100,true,,\n", "must be after issue_date"),
         ("X1,0,0.05,2,2024-01-15,2029-01-15,30/360 US,Following,,100,true,,\n", "face_value must be positive"),
         ("X1,-500,0.05,2,2024-01-15,2029-01-15,30/360 US,Following,,100,true,,\n", "face_value must be positive"),
-        ("X1,1000,0.05,two,2024-01-15,2029-01-15,30/360 US,Following,,100,true,,\n", "frequency must be an integer"),
+        ("X1,1000,0.05,two,2024-01-15,2029-01-15,30/360 US,Following,,100,true,,\n", "frequency must be 1, 2, 4, 12"),
         ("X1,1000,0.05,2,2024-01-15,2029-01-15,30/360 US,Following,NOPE,100,true,,\n", "calendar 'NOPE'"),
         ("X1,1000,0.05,2,2024-01-15,2029-01-15,30/360 US,Following,,100,maybe,,\n", "invalid boolean"),
         (GOOD + GOOD, "duplicate bond id"),
@@ -125,7 +125,7 @@ def test_missing_file_exit_2(capsys):
     "market_row, msg",
     [
         ("X1,2025-01-01,spread,0.01", "quote_type must be one of"),
-        ("X1,2025-01-01,yield,abc", "quote is not a number"),
+        ("X1,2025-01-01,yield,abc", "yield is not a number"),
         ("X1,2025-13-01,yield,0.05", "invalid date"),
     ],
 )

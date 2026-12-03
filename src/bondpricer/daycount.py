@@ -136,3 +136,60 @@ def day_count_days(convention: DayCount, start: date, end: date, eom: bool = Tru
     if convention is DayCount.THIRTY_360_BB:
         return thirty_360_bond_basis_days(start, end)
     return actual_days(start, end)
+
+
+# ----------------------------------------------------------------- name parsing
+
+_DC_ALIASES = {
+    "ACT/360": DayCount.ACT_360,
+    "A/360": DayCount.ACT_360,
+    "ACT/365F": DayCount.ACT_365F,
+    "ACT/365 FIXED": DayCount.ACT_365F,
+    "A/365F": DayCount.ACT_365F,
+    "A/365 FIXED": DayCount.ACT_365F,
+    "30/360 US": DayCount.THIRTY_360_US,
+    "30/360 USA": DayCount.THIRTY_360_US,
+    "30/360 SIFMA": DayCount.THIRTY_360_US,
+    "30U/360": DayCount.THIRTY_360_US,
+    "30/360 BB": DayCount.THIRTY_360_BB,
+    "30/360 BOND BASIS": DayCount.THIRTY_360_BB,
+    "BOND BASIS": DayCount.THIRTY_360_BB,
+    "30/360 ISDA": DayCount.THIRTY_360_BB,
+    "ACT/ACT ICMA": DayCount.ACT_ACT_ICMA,
+    "ACT/ACT ISMA": DayCount.ACT_ACT_ICMA,
+    "ICMA": DayCount.ACT_ACT_ICMA,
+}
+
+# Names that mean different conventions in different markets. Rather than guess,
+# these are rejected with the list of explicit choices.
+_DC_AMBIGUOUS = {
+    "30/360": "30/360 US (SIFMA) or 30/360 BB (ISDA Bond Basis)",
+    "360/360": "30/360 US (SIFMA) or 30/360 BB (ISDA Bond Basis)",
+    "ACT/365": "ACT/365F, or ACT/ACT ICMA",
+    "ACT/ACT": "ACT/ACT ICMA (ACT/ACT ISDA is not supported)",
+}
+
+
+def _normalise(name: str) -> str:
+    s = " ".join(str(name).upper().replace("(", " ").replace(")", " ").replace("_", " ").split())
+    s = s.replace("ACTUAL", "ACT").replace(" / ", "/")
+    return s
+
+
+def parse_day_count(name: str | DayCount) -> DayCount:
+    """Map a day-count name, including common aliases, to a DayCount.
+
+    Case, spacing, brackets and 'Actual' vs 'ACT' do not matter, so
+    'Actual/365 (Fixed)', 'act/365f' and 'A/365F' all give ACT/365F.
+    Ambiguous names such as plain '30/360' raise ValueError.
+    """
+    if isinstance(name, DayCount):
+        return name
+    key = _normalise(name)
+    if key in _DC_ALIASES:
+        return _DC_ALIASES[key]
+    if key in _DC_AMBIGUOUS:
+        raise ValueError(f"day count {name!r} is ambiguous; use {_DC_AMBIGUOUS[key]}")
+    raise ValueError(
+        f"unknown day count {name!r}; expected one of {', '.join(d.value for d in DayCount)}"
+    )
