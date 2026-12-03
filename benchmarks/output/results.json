@@ -1,112 +1,126 @@
 {
   "environment": {
+    "code_commit": "bb1f2ee",
     "python": "3.11.9",
     "implementation": "CPython",
     "platform": "Windows-10-10.0.26300-SP0",
     "cpu": "12th Gen Intel(R) Core(TM) i7-1255U",
+    "logical_cpus": 12,
+    "bonds": 20000,
+    "repeats": 5,
     "seed": 20261203,
     "settlement": "2026-06-15",
-    "timer": "time.perf_counter_ns, one call per sample, single thread"
+    "timer": "time.perf_counter_ns; single-thread latencies are one call per sample"
   },
-  "results": [
-    {
-      "bonds": 1000,
-      "build": {
-        "calls": 1000,
-        "total_s": 0.3377,
-        "throughput_per_s": 2960.9,
-        "mean_us": 337.74,
-        "p50_us": 182.1,
-        "p95_us": 1118.9,
-        "p99_us": 2135.3,
-        "max_us": 11627.8
-      },
-      "yield_quote": {
-        "calls": 1000,
-        "total_s": 0.5349,
-        "throughput_per_s": 1869.5,
-        "mean_us": 534.91,
-        "p50_us": 280.2,
-        "p95_us": 1980.0,
-        "p99_us": 3893.6,
-        "max_us": 16773.4
-      },
-      "price_quote": {
-        "calls": 1000,
-        "total_s": 0.4944,
-        "throughput_per_s": 2022.5,
-        "mean_us": 494.45,
-        "p50_us": 244.6,
-        "p95_us": 1677.7,
-        "p99_us": 4087.6,
-        "max_us": 18871.9
-      }
+  "latency": {
+    "cold_yield": {
+      "calls": 100000,
+      "p50_us": 110.3,
+      "p95_us": 724.6,
+      "p99_us": 1279.0,
+      "mean_us": 196.6
     },
+    "cold_price": {
+      "calls": 100000,
+      "p50_us": 159.6,
+      "p95_us": 944.5,
+      "p99_us": 1648.3,
+      "mean_us": 268.14
+    },
+    "warm_yield": {
+      "calls": 100000,
+      "p50_us": 43.7,
+      "p95_us": 249.4,
+      "p99_us": 445.2,
+      "mean_us": 72.77
+    }
+  },
+  "throughput": {
+    "sequential": {
+      "repeats": 5,
+      "mean_per_s": 3725.4,
+      "sd_per_s": 184.8,
+      "ci95_low": 3496.0,
+      "ci95_high": 3954.8,
+      "runs_per_s": [
+        3762.6,
+        3918.1,
+        3767.5,
+        3761.8,
+        3417.1
+      ]
+    },
+    "batch_w1": {
+      "repeats": 5,
+      "mean_per_s": 3675.6,
+      "sd_per_s": 126.3,
+      "ci95_low": 3518.8,
+      "ci95_high": 3832.4,
+      "runs_per_s": [
+        3875.1,
+        3695.2,
+        3670.4,
+        3550.0,
+        3587.3
+      ]
+    },
+    "batch_w2": {
+      "repeats": 5,
+      "mean_per_s": 2928.5,
+      "sd_per_s": 127.1,
+      "ci95_low": 2770.7,
+      "ci95_high": 3086.4,
+      "runs_per_s": [
+        3112.4,
+        2876.3,
+        2873.8,
+        2995.3,
+        2784.8
+      ]
+    },
+    "batch_w4": {
+      "repeats": 5,
+      "mean_per_s": 4128.0,
+      "sd_per_s": 130.8,
+      "ci95_low": 3965.7,
+      "ci95_high": 4290.3,
+      "runs_per_s": [
+        4216.2,
+        4253.7,
+        4194.3,
+        4011.8,
+        3964.0
+      ]
+    },
+    "batch_w12": {
+      "repeats": 5,
+      "mean_per_s": 5122.8,
+      "sd_per_s": 199.2,
+      "ci95_low": 4875.5,
+      "ci95_high": 5370.2,
+      "runs_per_s": [
+        5343.1,
+        5232.6,
+        4923.7,
+        5215.4,
+        4899.3
+      ]
+    }
+  },
+  "scale": [
     {
       "bonds": 10000,
-      "build": {
-        "calls": 10000,
-        "total_s": 8.6852,
-        "throughput_per_s": 1151.4,
-        "mean_us": 868.52,
-        "p50_us": 339.1,
-        "p95_us": 2469.1,
-        "p99_us": 5281.7,
-        "max_us": 306598.1
-      },
-      "yield_quote": {
-        "calls": 10000,
-        "total_s": 7.0798,
-        "throughput_per_s": 1412.5,
-        "mean_us": 707.98,
-        "p50_us": 322.4,
-        "p95_us": 2425.8,
-        "p99_us": 4492.8,
-        "max_us": 274322.4
-      },
-      "price_quote": {
-        "calls": 10000,
-        "total_s": 9.5804,
-        "throughput_per_s": 1043.8,
-        "mean_us": 958.04,
-        "p50_us": 475.7,
-        "p95_us": 3261.1,
-        "p99_us": 6011.0,
-        "max_us": 231518.1
-      }
+      "workers": 12,
+      "seconds": 2.66,
+      "per_s": 3756.5,
+      "bond_objects_mb": 143.9
     },
     {
       "bonds": 100000,
-      "build": {
-        "calls": 100000,
-        "total_s": 74.266,
-        "throughput_per_s": 1346.5,
-        "mean_us": 742.66,
-        "p50_us": 318.0,
-        "p95_us": 2070.7,
-        "p99_us": 3623.4,
-        "max_us": 2286556.5
-      },
-      "yield_quote": {
-        "calls": 100000,
-        "total_s": 58.0815,
-        "throughput_per_s": 1721.7,
-        "mean_us": 580.81,
-        "p50_us": 292.5,
-        "p95_us": 2176.2,
-        "p99_us": 4261.6,
-        "max_us": 82959.0
-      },
-      "price_quote": {
-        "calls": 100000,
-        "total_s": 95.5483,
-        "throughput_per_s": 1046.6,
-        "mean_us": 955.48,
-        "p50_us": 500.4,
-        "p95_us": 3403.9,
-        "p99_us": 7111.9,
-        "max_us": 118487.6
-      }
+      "workers": 12,
+      "seconds": 17.69,
+      "per_s": 5653.4,
+      "bond_objects_mb": 1277.7
     }
   ]
 }

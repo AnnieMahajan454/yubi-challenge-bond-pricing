@@ -1,44 +1,68 @@
-"""Throughput and latency benchmark for the pricing engine.
+"""Latency, throughput and scaling benchmark.
 
-    python benchmarks/bench.py                       # 1k, 10k and 100k bonds
-    python benchmarks/bench.py --sizes 10000 --out benchmarks/output
+    python benchmarks/bench.py                         # full run, writes benchmarks/output/
+    python benchmarks/bench.py --bonds 2000 --repeats 2 --out /tmp/x   # quick check
+    python benchmarks/compare.py baseline.json current.json            # speedup table
 
-For each size N it generates N synthetic bonds (fixed seed, all five day
-counts, all frequencies; maturities off the
-roll grid give front stubs), then times, one call at a time:
-  build   - FixedRateBond construction (validation + schedule generation)
-  yield   - value_quote from a yield quote (price, accrued, risk)
-  price   - value_quote from a clean-price quote (yield solve, accrued, risk)
-Latencies are wall-clock per call (time.perf_counter_ns), single thread.
-Results go to <out>/results.json and <out>/results.md together with the
-Python version, platform and CPU model; a cProfile summary of the price
-path goes to <out>/profile.txt.
+Workload (synthetic, fixed seed): N bonds with a uniform mix of the five day
+counts, frequency drawn from {1, 2, 2, 2, 4, 12}, issue dates 2010-2026,
+tenors 1-30 years, coupons 0-12%, eom on or off. Settlement 2026-06-15. Bonds
+whose maturity would fall before settlement are moved to 30 days-10 years after
+it, so every quote is priceable. Yields are uniform in [1%, 12%]; clean-price
+quotes come from a yield 0-100bp away, so the solver has real work to do.
+
+Scenarios (each repeated R times on freshly built bond objects):
+  cold_latency   first quote on each bond, single thread, one timed call per quote
+                 (yield quote, then clean-price quote, each on a new bond object)
+  warm_latency   a second quote on a bond that has already been priced
+  sequential     plain loop of value_quote over N clean-price quotes, single thread
+  batch_wK       batch.value_many over the same quotes with K worker processes,
+                 pool start-up included in the time (only if bondpricer.batch exists)
+  scale          throughput at N and 10N bonds with all workers, plus memory held
+                 by the bond objects after pricing (tracemalloc), run once
+
+Reported: p50/p95/p99 latency (nearest rank, pooled over repeats), throughput
+mean, standard deviation and 95% confidence interval over the repeats
+(Student t), and the environment. The same script runs against older code via
+PYTHONPATH, which is how the baseline in benchmarks/output/ was produced.
 """
 
 from __future__ import annotations
 
 import argparse
 import cProfile
+import gc
 import io
 import json
 import math
+import os
 import platform
 import pstats
 import random
 import statistics
+import subprocess
 import sys
 import time
+import tracemalloc
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+import bondpricer
 from bondpricer.engine import value_quote
 from bondpricer.instrument import FixedRateBond
 from bondpricer.pricing import clean_price
 
+try:
+    from bondpricer.batch import Job, value_many
+except ImportError:  # older code (the baseline) has no batch module
+    Job = value_many = None
+
 SETTLEMENT = date(2026, 6, 15)
 DAY_COUNTS = ["ACT/360", "ACT/365F", "30/360 US", "30/360 BB", "ACT/ACT ICMA"]
 SEED = 20261203
+# Two-sided 95% Student t quantiles for n-1 degrees of freedom.
+T95 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262}
 
 
 def cpu_model() -> str:
@@ -55,6 +79,15 @@ def cpu_model() -> str:
     except OSError:
         pass
     return platform.processor() or "unknown"
+
+
+def code_version() -> str:
+    try:
+        root = Path(bondpricer.__file__).resolve().parents[2]
+        return subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
 
 
 def make_term_sheets(n: int, seed: int = SEED) -> list[dict]:
@@ -80,128 +113,179 @@ def make_term_sheets(n: int, seed: int = SEED) -> list[dict]:
     return sheets
 
 
+def make_quotes(sheets: list[dict]) -> tuple[list[float], list[float]]:
+    rng = random.Random(SEED + 1)
+    yields = [rng.uniform(0.01, 0.12) for _ in sheets]
+    prices = [clean_price(FixedRateBond(**sh), SETTLEMENT, y + rng.uniform(-0.01, 0.01))
+              for sh, y in zip(sheets, yields)]
+    return yields, prices
+
+
 def pct(sorted_ns: list[int], p: float) -> float:
-    """Nearest-rank percentile, in microseconds."""
-    rank = math.ceil(p / 100 * len(sorted_ns))  # 1-based
-    return sorted_ns[max(rank, 1) - 1] / 1000
+    rank = math.ceil(p / 100 * len(sorted_ns))  # nearest rank, 1-based
+    return round(sorted_ns[max(rank, 1) - 1] / 1000, 2)
 
 
-def summarise(ns: list[int]) -> dict:
+def latency_summary(ns: list[int]) -> dict:
     s = sorted(ns)
-    total_s = sum(ns) / 1e9
-    return {
-        "calls": len(ns),
-        "total_s": round(total_s, 4),
-        "throughput_per_s": round(len(ns) / total_s, 1),
-        "mean_us": round(statistics.fmean(ns) / 1000, 2),
-        "p50_us": round(pct(s, 50), 2),
-        "p95_us": round(pct(s, 95), 2),
-        "p99_us": round(pct(s, 99), 2),
-        "max_us": round(s[-1] / 1000, 2),
-    }
+    return {"calls": len(s), "p50_us": pct(s, 50), "p95_us": pct(s, 95), "p99_us": pct(s, 99),
+            "mean_us": round(statistics.fmean(s) / 1000, 2)}
 
 
-def run_size(n: int) -> dict:
-    sheets = make_term_sheets(n)
-    rng = random.Random(SEED + n)
+def rate_summary(rates: list[float]) -> dict:
+    mean = statistics.fmean(rates)
+    sd = statistics.stdev(rates) if len(rates) > 1 else 0.0
+    half = T95.get(len(rates) - 1, 1.96) * sd / math.sqrt(len(rates)) if len(rates) > 1 else 0.0
+    return {"repeats": len(rates), "mean_per_s": round(mean, 1), "sd_per_s": round(sd, 1),
+            "ci95_low": round(mean - half, 1), "ci95_high": round(mean + half, 1),
+            "runs_per_s": [round(r, 1) for r in rates]}
+
+
+def timed_calls(bonds, quote_type, values) -> list[int]:
     clock = time.perf_counter_ns
-
-    build_ns, bonds = [], []
-    for sh in sheets:
+    out = []
+    for b, v in zip(bonds, values):
         t0 = clock()
-        b = FixedRateBond(**sh)
-        build_ns.append(clock() - t0)
-        bonds.append(b)
+        value_quote(b, SETTLEMENT, quote_type, v)
+        out.append(clock() - t0)
+    return out
 
-    yields = [rng.uniform(0.01, 0.12) for _ in bonds]
-    # Clean-price quotes from a different yield, so the solver has real work to do.
-    prices = [clean_price(b, SETTLEMENT, y + rng.uniform(-0.01, 0.01)) for b, y in zip(bonds, yields)]
 
-    for b, y in zip(bonds[:200], yields):  # warm-up
-        value_quote(b, SETTLEMENT, "yield", y)
+def run(n: int, repeats: int, workers_list: list[int]) -> dict:
+    sheets = make_term_sheets(n)
+    yields, prices = make_quotes(sheets)
+    res: dict = {"cold_yield": [], "cold_price": [], "warm_yield": [], "sequential": [],
+                 **{f"batch_w{w}": [] for w in workers_list}}
+    for r in range(repeats):
+        gc.collect()
+        bonds = [FixedRateBond(**sh) for sh in sheets]
+        res["cold_yield"] += timed_calls(bonds, "yield", yields)
+        res["warm_yield"] += timed_calls(bonds, "yield", [y + 0.0005 for y in yields])
+        bonds = [FixedRateBond(**sh) for sh in sheets]
+        res["cold_price"] += timed_calls(bonds, "clean_price", prices)
 
-    yield_ns = []
-    for b, y in zip(bonds, yields):
-        t0 = clock()
-        value_quote(b, SETTLEMENT, "yield", y)
-        yield_ns.append(clock() - t0)
+        bonds = [FixedRateBond(**sh) for sh in sheets]
+        t0 = time.perf_counter()
+        for b, p in zip(bonds, prices):
+            value_quote(b, SETTLEMENT, "clean_price", p)
+        res["sequential"].append(n / (time.perf_counter() - t0))
 
-    price_ns = []
-    for b, p in zip(bonds, prices):
-        t0 = clock()
-        value_quote(b, SETTLEMENT, "clean_price", p)
-        price_ns.append(clock() - t0)
+        if value_many is not None:
+            for w in workers_list:
+                jobs = [Job(FixedRateBond(**sh), SETTLEMENT, "clean_price", p) for sh, p in zip(sheets, prices)]
+                t0 = time.perf_counter()
+                value_many(jobs, workers=w)
+                res[f"batch_w{w}"].append(n / (time.perf_counter() - t0))
+        print(f"  repeat {r + 1}/{repeats}: sequential {res['sequential'][-1]:.0f}/s", flush=True)
 
-    return {
-        "bonds": n,
-        "build": summarise(build_ns),
-        "yield_quote": summarise(yield_ns),
-        "price_quote": summarise(price_ns),
-    }
+    out = {"latency": {k: latency_summary(res[k]) for k in ("cold_yield", "cold_price", "warm_yield")},
+           "throughput": {"sequential": rate_summary(res["sequential"])}}
+    if value_many is not None:
+        for w in workers_list:
+            out["throughput"][f"batch_w{w}"] = rate_summary(res[f"batch_w{w}"])
+    return out
+
+
+def scale(sizes: list[int], workers: int) -> list[dict]:
+    rows = []
+    for n in sizes:
+        sheets = make_term_sheets(n)
+        _, prices = make_quotes(sheets)
+        gc.collect()
+        tracemalloc.start()
+        bonds = [FixedRateBond(**sh) for sh in sheets]
+        for b, p in zip(bonds[:2000], prices):  # fill some caches so their size is counted
+            value_quote(b, SETTLEMENT, "clean_price", p)
+        mem_built = tracemalloc.get_traced_memory()[0]
+        tracemalloc.stop()
+        del bonds
+        gc.collect()
+        jobs = [Job(FixedRateBond(**sh), SETTLEMENT, "clean_price", p) for sh, p in zip(sheets, prices)]
+        t0 = time.perf_counter()
+        value_many(jobs, workers=workers)
+        secs = time.perf_counter() - t0
+        rows.append({"bonds": n, "workers": workers, "seconds": round(secs, 2),
+                     "per_s": round(n / secs, 1), "bond_objects_mb": round(mem_built / 2**20, 1)})
+        print(f"  scale N={n}: {rows[-1]}", flush=True)
+    return rows
 
 
 def profile_price_path(n: int = 2000) -> str:
-    bonds = [FixedRateBond(**sh) for sh in make_term_sheets(n)]
-    prices = [clean_price(b, SETTLEMENT, 0.07) for b in bonds]
+    sheets = make_term_sheets(n)
+    _, prices = make_quotes(sheets)
+    bonds = [FixedRateBond(**sh) for sh in sheets]
     prof = cProfile.Profile()
     prof.enable()
     for b, p in zip(bonds, prices):
         value_quote(b, SETTLEMENT, "clean_price", p)
     prof.disable()
     buf = io.StringIO()
-    pstats.Stats(prof, stream=buf).sort_stats("cumulative").print_stats(25)
-    # Show repository-relative paths, not the local checkout location.
-    root = str(Path(__file__).resolve().parents[1])
+    pstats.Stats(prof, stream=buf).sort_stats("cumulative").print_stats(20)
+    root = str(Path(bondpricer.__file__).resolve().parents[2])
     return buf.getvalue().replace(root + "\\", "").replace(root + "/", "")
 
 
-def environment() -> dict:
+def environment(n: int, repeats: int) -> dict:
     return {
+        "code_commit": code_version(),
         "python": sys.version.split()[0],
         "implementation": platform.python_implementation(),
         "platform": platform.platform(),
         "cpu": cpu_model(),
+        "logical_cpus": os.cpu_count(),
+        "bonds": n,
+        "repeats": repeats,
         "seed": SEED,
         "settlement": SETTLEMENT.isoformat(),
-        "timer": "time.perf_counter_ns, one call per sample, single thread",
+        "timer": "time.perf_counter_ns; single-thread latencies are one call per sample",
     }
 
 
-def to_markdown(env: dict, results: list[dict]) -> str:
-    lines = ["# Benchmark results", "", "Measured by `benchmarks/bench.py`. Synthetic bonds, fixed seed.", ""]
+def to_markdown(data: dict) -> str:
+    env = data["environment"]
+    lines = ["# Benchmark results", "", "Produced by `benchmarks/bench.py`; workload described in its docstring.", ""]
     lines += [f"- {k}: {v}" for k, v in env.items()]
-    lines += ["", "| bonds | operation | calls | total s | per second | mean us | p50 us | p95 us | p99 us | max us |",
-              "|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
-    for r in results:
-        for op in ("build", "yield_quote", "price_quote"):
-            s = r[op]
-            lines.append(f"| {r['bonds']} | {op} | {s['calls']} | {s['total_s']} | {s['throughput_per_s']} | "
-                         f"{s['mean_us']} | {s['p50_us']} | {s['p95_us']} | {s['p99_us']} | {s['max_us']} |")
+    lines += ["", "## Latency per quote (single thread, pooled over repeats)", "",
+              "| scenario | calls | mean µs | p50 µs | p95 µs | p99 µs |", "|---|---:|---:|---:|---:|---:|"]
+    for k, s in data["latency"].items():
+        lines.append(f"| {k} | {s['calls']} | {s['mean_us']} | {s['p50_us']} | {s['p95_us']} | {s['p99_us']} |")
+    lines += ["", "## Throughput, clean-price quotes (yield solve + risk)", "",
+              "| mode | repeats | mean / s | sd | 95% CI |", "|---|---:|---:|---:|---|"]
+    for k, s in data["throughput"].items():
+        lines.append(f"| {k} | {s['repeats']} | {s['mean_per_s']} | {s['sd_per_s']} | {s['ci95_low']} – {s['ci95_high']} |")
+    if data.get("scale"):
+        lines += ["", "## Scale (run once, all workers)", "",
+                  "| bonds | workers | seconds | quotes / s | bond objects MB |", "|---:|---:|---:|---:|---:|"]
+        for r in data["scale"]:
+            lines.append(f"| {r['bonds']} | {r['workers']} | {r['seconds']} | {r['per_s']} | {r['bond_objects_mb']} |")
     return "\n".join(lines) + "\n"
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sizes", type=int, nargs="+", default=[1000, 10000, 100000])
+    ap.add_argument("--bonds", type=int, default=20000)
+    ap.add_argument("--repeats", type=int, default=5)
+    ap.add_argument("--workers", type=int, nargs="+", default=[1, 2, 4, os.cpu_count() or 1])
+    ap.add_argument("--scale", type=int, nargs="*", default=None,
+                    help="bond counts for the scaling run (default: N and 10N); pass nothing to skip")
     ap.add_argument("--out", default=str(Path(__file__).parent / "output"))
-    ap.add_argument("--no-profile", action="store_true")
+    ap.add_argument("--name", default="results", help="output file stem")
     args = ap.parse_args()
 
-    env = environment()
-    results = []
-    for n in args.sizes:
-        r = run_size(n)
-        results.append(r)
-        print(f"N={n}: yield p50 {r['yield_quote']['p50_us']}us p99 {r['yield_quote']['p99_us']}us | "
-              f"price p50 {r['price_quote']['p50_us']}us p99 {r['price_quote']['p99_us']}us", flush=True)
+    workers = sorted(set(args.workers))
+    print(f"bondpricer from {Path(bondpricer.__file__).parent}", flush=True)
+    data = {"environment": environment(args.bonds, args.repeats)}
+    data.update(run(args.bonds, args.repeats, workers))
+    sizes = [args.bonds, 10 * args.bonds] if args.scale is None else args.scale
+    if value_many is not None and sizes:
+        data["scale"] = scale(sizes, os.cpu_count() or 1)
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "results.json").write_text(json.dumps({"environment": env, "results": results}, indent=2) + "\n")
-    (out / "results.md").write_text(to_markdown(env, results))
-    if not args.no_profile:
-        (out / "profile.txt").write_text(profile_price_path())
-    print(f"wrote {out}")
+    (out / f"{args.name}.json").write_text(json.dumps(data, indent=2) + "\n")
+    (out / f"{args.name}.md").write_text(to_markdown(data))
+    (out / f"{args.name}_profile.txt").write_text(profile_price_path())
+    print(f"wrote {out / args.name}.*")
 
 
 if __name__ == "__main__":

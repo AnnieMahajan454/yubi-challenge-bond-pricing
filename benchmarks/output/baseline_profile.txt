@@ -1,0 +1,28 @@
+         4666397 function calls in 2.004 seconds
+
+   Ordered by: cumulative time
+   List reduced from 54 to 20 due to restriction <20>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+     2000    0.019    0.000    2.011    0.001 src\bondpricer\engine.py:34(value_quote)
+     2000    0.264    0.000    1.031    0.001 src\bondpricer\pricing.py:172(prepare)
+     2000    0.011    0.000    0.822    0.000 src\bondpricer\pricing.py:268(yield_from_dirty)
+     2000    0.084    0.000    0.706    0.000 src\bondpricer\pricing.py:214(brent)
+    28871    0.014    0.000    0.699    0.000 src\bondpricer\pricing.py:279(<lambda>)
+    34871    0.174    0.000    0.686    0.000 {built-in method math.fsum}
+    28871    0.042    0.000    0.685    0.000 src\bondpricer\pricing.py:161(dirty_price)
+  1177714    0.378    0.000    0.484    0.000 src\bondpricer\pricing.py:167(<genexpr>)
+    74999    0.049    0.000    0.379    0.000 src\bondpricer\pricing.py:109(coupon_amount)
+    76999    0.070    0.000    0.283    0.000 src\bondpricer\pricing.py:86(period_count)
+    78999    0.086    0.000    0.273    0.000 src\bondpricer\pricing.py:72(year_fraction)
+    67631    0.145    0.000    0.209    0.000 src\bondpricer\pricing.py:55(_icma_split)
+  1223842    0.113    0.000    0.113    0.000 {built-in method math.exp}
+    57000    0.027    0.000    0.110    0.000 src\bondpricer\pricing.py:66(_thirty_days)
+     2000    0.012    0.000    0.097    0.000 src\bondpricer\risk.py:41(risk_from_flows)
+    78999    0.047    0.000    0.080    0.000 src\bondpricer\pricing.py:105(_interest)
+     4000    0.007    0.000    0.058    0.000 src\bondpricer\pricing.py:139(accrued_interest)
+   236997    0.048    0.000    0.048    0.000 {method 'multiply' of 'decimal.Context' objects}
+    28249    0.028    0.000    0.048    0.000 src\bondpricer\daycount.py:60(thirty_360_us_days)
+   180737    0.046    0.000    0.046    0.000 {method 'divide' of 'decimal.Context' objects}
+
+

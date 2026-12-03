@@ -1,0 +1,54 @@
+{
+  "environment": {
+    "code_commit": "db74ead",
+    "python": "3.11.9",
+    "implementation": "CPython",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "cpu": "12th Gen Intel(R) Core(TM) i7-1255U",
+    "logical_cpus": 12,
+    "bonds": 20000,
+    "repeats": 5,
+    "seed": 20261203,
+    "settlement": "2026-06-15",
+    "timer": "time.perf_counter_ns; single-thread latencies are one call per sample"
+  },
+  "latency": {
+    "cold_yield": {
+      "calls": 100000,
+      "p50_us": 107.7,
+      "p95_us": 709.6,
+      "p99_us": 1252.9,
+      "mean_us": 193.16
+    },
+    "cold_price": {
+      "calls": 100000,
+      "p50_us": 155.1,
+      "p95_us": 902.4,
+      "p99_us": 1575.4,
+      "mean_us": 258.39
+    },
+    "warm_yield": {
+      "calls": 100000,
+      "p50_us": 107.2,
+      "p95_us": 696.7,
+      "p99_us": 1222.3,
+      "mean_us": 189.7
+    }
+  },
+  "throughput": {
+    "sequential": {
+      "repeats": 5,
+      "mean_per_s": 3669.5,
+      "sd_per_s": 332.1,
+      "ci95_low": 3257.2,
+      "ci95_high": 4081.7,
+      "runs_per_s": [
+        3839.4,
+        3100.7,
+        3651.3,
+        3851.6,
+        3904.3
+      ]
+    }
+  }
+}
