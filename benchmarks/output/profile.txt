@@ -1,0 +1,33 @@
+         4637175 function calls in 5.674 seconds
+
+   Ordered by: cumulative time
+   List reduced from 52 to 25 due to restriction <25>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+     2000    0.060    0.000    5.696    0.003 src\bondpricer\engine.py:34(value_quote)
+     2000    0.782    0.000    2.945    0.001 src\bondpricer\pricing.py:172(prepare)
+     2000    0.025    0.000    2.288    0.001 src\bondpricer\pricing.py:268(yield_from_dirty)
+     2000    0.235    0.000    1.969    0.001 src\bondpricer\pricing.py:214(brent)
+    28717    0.040    0.000    1.962    0.000 src\bondpricer\pricing.py:272(<lambda>)
+    28717    0.123    0.000    1.922    0.000 src\bondpricer\pricing.py:161(dirty_price)
+    34717    0.464    0.000    1.908    0.000 {built-in method math.fsum}
+  1167384    1.054    0.000    1.362    0.000 src\bondpricer\pricing.py:167(<genexpr>)
+    74999    0.132    0.000    1.033    0.000 src\bondpricer\pricing.py:109(coupon_amount)
+    76999    0.214    0.000    0.823    0.000 src\bondpricer\pricing.py:86(period_count)
+    78999    0.247    0.000    0.747    0.000 src\bondpricer\pricing.py:72(year_fraction)
+    67631    0.423    0.000    0.576    0.000 src\bondpricer\pricing.py:55(_icma_split)
+  1213666    0.327    0.000    0.327    0.000 {built-in method math.exp}
+    57000    0.071    0.000    0.321    0.000 src\bondpricer\pricing.py:66(_thirty_days)
+     2000    0.038    0.000    0.268    0.000 src\bondpricer\risk.py:41(risk_from_flows)
+    78999    0.141    0.000    0.226    0.000 src\bondpricer\pricing.py:105(_interest)
+     4000    0.019    0.000    0.168    0.000 src\bondpricer\pricing.py:139(accrued_interest)
+    28249    0.080    0.000    0.137    0.000 src\bondpricer\daycount.py:60(thirty_360_us_days)
+   236997    0.133    0.000    0.133    0.000 {method 'multiply' of 'decimal.Context' objects}
+   180737    0.130    0.000    0.130    0.000 {method 'divide' of 'decimal.Context' objects}
+    28751    0.073    0.000    0.113    0.000 src\bondpricer\daycount.py:88(thirty_360_bond_basis_days)
+     6000    0.102    0.000    0.102    0.000 src\bondpricer\pricing.py:131(_current_index)
+    16940    0.043    0.000    0.086    0.000 src\bondpricer\daycount.py:44(act_360)
+     2000    0.057    0.000    0.076    0.000 src\bondpricer\risk.py:47(<listcomp>)
+   142617    0.074    0.000    0.074    0.000 {method 'add' of 'decimal.Context' objects}
+
+

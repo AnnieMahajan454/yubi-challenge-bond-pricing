@@ -1,0 +1,112 @@
+{
+  "environment": {
+    "python": "3.11.9",
+    "implementation": "CPython",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "cpu": "12th Gen Intel(R) Core(TM) i7-1255U",
+    "seed": 20261203,
+    "settlement": "2026-06-15",
+    "timer": "time.perf_counter_ns, one call per sample, single thread"
+  },
+  "results": [
+    {
+      "bonds": 1000,
+      "build": {
+        "calls": 1000,
+        "total_s": 0.3377,
+        "throughput_per_s": 2960.9,
+        "mean_us": 337.74,
+        "p50_us": 182.1,
+        "p95_us": 1118.9,
+        "p99_us": 2135.3,
+        "max_us": 11627.8
+      },
+      "yield_quote": {
+        "calls": 1000,
+        "total_s": 0.5349,
+        "throughput_per_s": 1869.5,
+        "mean_us": 534.91,
+        "p50_us": 280.2,
+        "p95_us": 1980.0,
+        "p99_us": 3893.6,
+        "max_us": 16773.4
+      },
+      "price_quote": {
+        "calls": 1000,
+        "total_s": 0.4944,
+        "throughput_per_s": 2022.5,
+        "mean_us": 494.45,
+        "p50_us": 244.6,
+        "p95_us": 1677.7,
+        "p99_us": 4087.6,
+        "max_us": 18871.9
+      }
+    },
+    {
+      "bonds": 10000,
+      "build": {
+        "calls": 10000,
+        "total_s": 8.6852,
+        "throughput_per_s": 1151.4,
+        "mean_us": 868.52,
+        "p50_us": 339.1,
+        "p95_us": 2469.1,
+        "p99_us": 5281.7,
+        "max_us": 306598.1
+      },
+      "yield_quote": {
+        "calls": 10000,
+        "total_s": 7.0798,
+        "throughput_per_s": 1412.5,
+        "mean_us": 707.98,
+        "p50_us": 322.4,
+        "p95_us": 2425.8,
+        "p99_us": 4492.8,
+        "max_us": 274322.4
+      },
+      "price_quote": {
+        "calls": 10000,
+        "total_s": 9.5804,
+        "throughput_per_s": 1043.8,
+        "mean_us": 958.04,
+        "p50_us": 475.7,
+        "p95_us": 3261.1,
+        "p99_us": 6011.0,
+        "max_us": 231518.1
+      }
+    },
+    {
+      "bonds": 100000,
+      "build": {
+        "calls": 100000,
+        "total_s": 74.266,
+        "throughput_per_s": 1346.5,
+        "mean_us": 742.66,
+        "p50_us": 318.0,
+        "p95_us": 2070.7,
+        "p99_us": 3623.4,
+        "max_us": 2286556.5
+      },
+      "yield_quote": {
+        "calls": 100000,
+        "total_s": 58.0815,
+        "throughput_per_s": 1721.7,
+        "mean_us": 580.81,
+        "p50_us": 292.5,
+        "p95_us": 2176.2,
+        "p99_us": 4261.6,
+        "max_us": 82959.0
+      },
+      "price_quote": {
+        "calls": 100000,
+        "total_s": 95.5483,
+        "throughput_per_s": 1046.6,
+        "mean_us": 955.48,
+        "p50_us": 500.4,
+        "p95_us": 3403.9,
+        "p99_us": 7111.9,
+        "max_us": 118487.6
+      }
+    }
+  ]
+}
