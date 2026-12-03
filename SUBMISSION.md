@@ -2,7 +2,7 @@
 **Candidate Name:** Annie Mahajan\
 **Institution & Roll Identifier:** Vellore Institute of Technology | 23BRS1121\
 **GitHub Repository Link:** <https://github.com/AnnieMahajan454/yubi-challenge-bond-pricing>\
-**Target Commit Hash:** e2428a09ddec01ce1f300e53165b1d052f5cfa4e
+**Target Commit Hash:** recorded in the next commit
 
 ## 1. Problem Definition
 
@@ -12,7 +12,7 @@ Value fixed-coupon bonds from term sheets and market data (accrued, clean/dirty 
 
 **Use case:** a desk re-marks its bond book at end of day and checks the cash amount of trades settling tomorrow.
 
-1. Export term sheets, holidays, quotes (yield, clean price, or z-spread over a named zero curve) and curves as CSV.
+1. Export term sheets, holidays, quotes (yield, clean price, or z-spread over a zero curve) and curves as CSV.
 2. Bad input stops the run (exit 2) naming file and line.
 3. Each quote is valued independently; a failing row gets an error, never a number (exit 1).
 4. Output: table, CSV or JSON.
@@ -29,7 +29,7 @@ CLI. `make run` builds the image (running every test) and prices the sample. `bo
 
 ## 4. System Architecture & Technical Approach
 
-Thin I/O (`inputs`, `cli`) over a pure core of immutable dataclasses (`instrument`, `schedule`, `calendars`, `daycount`, `pricing`, `curve`, `risk`, `engine`, `batch`).
+Thin I/O (`inputs`, `cli`) over a pure core of immutable dataclasses.
 
 - Coupon = F·c·τ(period); ICMA stubs use notional periods; accrued = F·c·τ(start, settlement).
 - Yield: P = Σ aᵢ(1+y/f)^(−tᵢ), tᵢ in coupon periods. Curve: P = Σ aᵢ·D(payment)/D(settlement), D = e^(−(z(t)+s)t).
@@ -40,9 +40,9 @@ Per-bond Decimal period data is cached lazily; repeat quotes only redo float dis
 
 ## 5. Invariants, Concurrency & Edge Conditions
 
-216 tests against QuantLib 1.44 (day counts, schedules, prices, yields, risk, zero-curve NPV) and hand-worked values. Hypothesis invariants: price strictly decreasing in yield and spread; par at issue; price→yield→price round trip; accrued zero on coupon dates; risk equals finite differences; coupon totals match closed form. Docker runs them with fixed seeds.
+218 tests against QuantLib 1.44 (day counts, schedules, prices, yields, risk, zero-curve NPV) and hand-worked values. Hypothesis invariants: price strictly decreasing in yield and spread; par at issue; price→yield→price round trip; accrued zero on coupon dates; risk equals finite differences; coupon totals match closed form. Docker runs them with fixed seeds.
 
-Edge cases: leap years, February month ends, 30/360 31st rules, double stubs, weekend plus holiday, zero time left, malformed CSVs, non-positive prices, non-convergence.
+Edge cases: leap years, February month ends, 30/360 31st rules, double stubs, holidays, zero time left, non-convergence. Adversarial: fuzzed CLI files (garbage, extreme yields, prices, spreads) never crash or print a non-finite number.
 
 Concurrency: no shared mutable state; output identical for 1, 2 and 3 workers, across processes and decimal contexts (tested).
 

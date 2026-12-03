@@ -51,7 +51,7 @@ Python packages come from a lockfile, and the property tests run with fixed seed
 so every build runs exactly the same checks.
 
 On my laptop, `make run` from a fresh clone with an empty Docker build cache took
-44 seconds, 216 tests included. The base image was already downloaded; pulling it
+76 seconds, 218 tests included. The base image was already downloaded; pulling it
 adds whatever a ~50 MB download takes on your connection.
 
 ## What you get
@@ -109,6 +109,7 @@ This is the part I spent the most time on.
 | specific cases (stubs, leap years, month ends, zero coupons) | hand-worked examples, with the arithmetic written in the test comments |
 | sample book | every quote in `data/sample/market.csv` is re-priced in QuantLib by a test |
 | messy input files | a file with alias spellings, odd header case, `7.25%` and blank lines must price exactly like the clean version |
+| hostile input files | randomly generated garbage files and extreme numbers (yields near −100%, prices of 1e-9 and 1e9, a −50% spread, settlement a day before maturity) go through the real CLI: never a traceback, never a non-finite number |
 
 Property tests (with [hypothesis](https://hypothesis.readthedocs.io)) also check
 the invariants that must hold whatever the inputs: price falls as yield rises,
@@ -302,7 +303,7 @@ no runtime dependencies; pytest, hypothesis and QuantLib are only for the tests.
 ## Tests
 
 ```sh
-python -m pytest                          # 216 tests, about 10 seconds, random seeds
+python -m pytest                          # 218 tests, about 20 seconds, random seeds
 HYPOTHESIS_PROFILE=ci python -m pytest    # fixed seeds, as in the Docker build
 ```
 
@@ -318,6 +319,7 @@ HYPOTHESIS_PROFILE=ci python -m pytest    # fixed seeds, as in the Docker build
 | `test_inputs.py` | aliases, ambiguous names, percentages, header case, blank lines, empty files |
 | `test_batch.py` | parallel equals sequential, cached equals fresh, the CLI gives the same output for any worker count |
 | `test_cli.py` | sample run, every sample quote vs QuantLib, bad files, per-row failures, curve quotes, determinism |
+| `test_adversarial.py` | random garbage files and extreme-but-valid numbers through the real CLI, with 1 and 2 workers |
 
 Invariants checked with hypothesis:
 
@@ -336,7 +338,9 @@ Invariants checked with hypothesis:
 Failure tests make sure bad inputs raise a clear error instead of returning a number:
 invalid dates, maturity before settlement, zero or negative face value, non-positive
 prices, ambiguous conventions, unknown or malformed curves and a yield solve that
-can't converge within its iteration limit. Determinism is checked within one
+can't converge within its iteration limit. `test_adversarial.py` fuzzes the whole
+command line: every row is either priced with finite, self-consistent numbers or
+refused with a message, and the program never crashes. Determinism is checked within one
 process, across two separate processes, across worker counts, and when the caller
 changes Python's global decimal settings.
 
